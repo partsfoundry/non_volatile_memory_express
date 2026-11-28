@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.5
 
 - `parse_identify_namespace` refuses a namespace whose logical block address (LBA) format in use carries metadata, which the
   crate does not support. It accepted one as if each block held only its data, so a caller sized
