@@ -9,6 +9,12 @@ pub const ADMIN_CREATE_IO_SUBMISSION_QUEUE: u8 = 0x01;
 /// Create an I/O completion queue (admin opcode, section 5).
 #[doc(alias = "Create I/O Completion Queue")]
 pub const ADMIN_CREATE_IO_COMPLETION_QUEUE: u8 = 0x05;
+/// Delete an I/O submission queue (admin opcode, section 5.6).
+#[doc(alias = "Delete I/O Submission Queue")]
+pub const ADMIN_DELETE_IO_SUBMISSION_QUEUE: u8 = 0x00;
+/// Delete an I/O completion queue (admin opcode, section 5.5).
+#[doc(alias = "Delete I/O Completion Queue")]
+pub const ADMIN_DELETE_IO_COMPLETION_QUEUE: u8 = 0x04;
 /// Fetch a controller or namespace data structure
 /// ([`CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER`],
 /// [`CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE`]).
@@ -144,6 +150,30 @@ impl Command {
         assert!(entries >= 2, "an I/O queue holds at least two entries");
         command.0[10] = queue_id as u32 | ((entries as u32 - 1) << 16);
         command.0[11] = 1 | (completion_queue_id as u32) << 16; // physically contiguous, and the paired completion queue
+        command
+    }
+
+    /// Delete I/O Submission Queue (admin): queue `queue_id`. When it completes successfully,
+    /// every command submitted to that queue has completed, and the controller posts nothing more
+    /// for any of them; a command that had no completion posted is aborted (section 5.6). Its
+    /// ring memory is then the host's again.
+    ///
+    /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
+    /// check it.
+    pub fn delete_io_submission_queue(command_id: u16, queue_id: u16) -> Self {
+        let mut command = Self::new(ADMIN_DELETE_IO_SUBMISSION_QUEUE, command_id, 0, 0, 0);
+        command.0[10] = queue_id as u32;
+        command
+    }
+
+    /// Delete I/O Completion Queue (admin): queue `queue_id`. Every submission queue paired with
+    /// it must be deleted first, or the command fails with Invalid Queue Deletion (section 5.5).
+    ///
+    /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
+    /// check it.
+    pub fn delete_io_completion_queue(command_id: u16, queue_id: u16) -> Self {
+        let mut command = Self::new(ADMIN_DELETE_IO_COMPLETION_QUEUE, command_id, 0, 0, 0);
+        command.0[10] = queue_id as u32;
         command
     }
 
@@ -339,6 +369,16 @@ mod tests {
             1 | 3 << 16,
             "physically contiguous, and the paired completion queue id"
         );
+    }
+
+    #[test]
+    fn queue_deletion_names_only_the_queue() {
+        let mut expected = [0u32; 16];
+        expected[0] = ADMIN_DELETE_IO_SUBMISSION_QUEUE as u32 | 7 << 16;
+        expected[10] = 0xfffe;
+        assert_eq!(Command::delete_io_submission_queue(7, 0xfffe).0, expected);
+        expected[0] = ADMIN_DELETE_IO_COMPLETION_QUEUE as u32 | 8 << 16;
+        assert_eq!(Command::delete_io_completion_queue(8, 0xfffe).0, expected);
     }
 
     /// Two entries is the smallest queue the specification allows, and the builders accept it:
