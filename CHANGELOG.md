@@ -3,6 +3,12 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- New: `Command::delete_io_submission_queue` and `Command::delete_io_completion_queue`, with their
+  opcodes, so a driver can tear down an I/O queue pair and create it again in fresh memory. A
+  successful submission queue deletion completes every command still in that queue (section 5.6).
+
 ## 0.1.0-pre.5
 
 - `parse_identify_namespace` refuses a namespace whose logical block address (LBA) format in use carries metadata, which the
