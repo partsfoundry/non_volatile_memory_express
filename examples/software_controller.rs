@@ -6,6 +6,8 @@
 //! `SoftwareController` as a test double; `cargo test` runs the loop as a test. Run it with
 //! `cargo run --example software_controller` to see each submission queue head reported.
 
+use std::error::Error;
+
 use non_volatile_memory_express::{
     Command, CommandIdentifierSet, Completion, CompletionQueue, SubmissionQueue,
     physical_region_page_pair,
@@ -59,8 +61,9 @@ impl SoftwareController {
 }
 
 /// Run `batches` rounds of one to three reads each and return every head the driver recorded, and
-/// the error from the one impossible head the controller reports at the end.
-fn run(batches: usize) -> (Vec<u16>, String) {
+/// the error from the one impossible head the controller reports at the end. Any other refusal
+/// along the way ends the run with that error.
+fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
     let mut controller = SoftwareController::new();
     let mut submission_queue = SubmissionQueue::new(ENTRIES);
     let mut completion_queue = CompletionQueue::new(ENTRIES);
@@ -70,12 +73,13 @@ fn run(batches: usize) -> (Vec<u16>, String) {
         for block in 0..batch % 3 + 1 {
             let command_id = identifiers
                 .acquire()
-                .expect("at most three commands are in flight");
-            let pages = physical_region_page_pair(0x10_0000, 4096, 4096).expect("one page");
+                .ok_or("every command identifier is in flight")?;
+            let pages = physical_region_page_pair(0x10_0000, 4096, 4096)
+                .ok_or("one page has no page pair")?;
             let read = Command::read(command_id, 1, block as u64 * 8, 8, pages);
             let slot = submission_queue
                 .push()
-                .expect("a ring of four holds three commands");
+                .ok_or("the submission ring is full")?;
             controller.submission_ring[usize::from(slot)] = read.0;
         }
         controller.ring_submission_tail(submission_queue.tail());
@@ -86,14 +90,12 @@ fn run(batches: usize) -> (Vec<u16>, String) {
             }
             let completion = Completion::from_dwords(dwords);
             assert!(completion.is_success() && completion.submission_queue_id == 1);
-            identifiers
-                .release(completion.command_id)
-                .expect("the controller completes only commands it was given");
-            submission_queue
-                .record_head(completion.submission_queue_head)
-                .expect("the controller reports only heads it has reached");
+            identifiers.release(completion.command_id)?;
+            submission_queue.record_head(completion.submission_queue_head)?;
             heads.push(completion.submission_queue_head);
-            completion_queue.pop();
+            // A real driver writes the new head to the completion head doorbell; this
+            // controller reads no doorbell for it.
+            let _head = completion_queue.pop();
         }
         assert!(identifiers.is_empty() && submission_queue.head() == submission_queue.tail());
     }
@@ -102,19 +104,20 @@ fn run(batches: usize) -> (Vec<u16>, String) {
     let before = submission_queue;
     let error = submission_queue.record_head(impossible).unwrap_err();
     assert_eq!(submission_queue, before, "a refused head changes nothing");
-    (heads, error.to_string())
+    Ok((heads, error.to_string()))
 }
 
-fn main() {
-    let (heads, error) = run(6);
+fn main() -> Result<(), Box<dyn Error>> {
+    let (heads, error) = run(6)?;
     println!("submission queue heads reported: {heads:?}");
     println!("refused: {error}");
+    Ok(())
 }
 
 #[test]
 fn both_rings_lap_and_one_impossible_head_is_refused() {
     // Six batches of 1, 2, 3, 1, 2 and 3 commands: twelve completions, three laps of each ring.
-    let (heads, error) = run(6);
+    let (heads, error) = run(6).expect("the controller behaves until the last head");
     assert_eq!(heads, [1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0]);
     assert_eq!(
         error,

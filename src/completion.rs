@@ -1,7 +1,7 @@
 //! **Completion queue entries**: the four dwords the controller writes, decoded.
 
 /// One 16-byte completion queue entry, decoded from the four dwords the controller wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Completion {
     /// Command-specific result (dword 0, the specification's `DW0`).
@@ -40,7 +40,30 @@ pub const GENERIC_STATUS_SUCCESSFUL_COMPLETION: u8 = 0x00;
 pub const GENERIC_STATUS_INVALID_FIELD_IN_COMMAND: u8 = 0x02;
 
 impl Completion {
-    /// Decode the four dwords the controller wrote into a completion queue slot.
+    /// Decode the four dwords the controller wrote into a completion queue slot. Each dword is a
+    /// host value; [`Completion::from_le_bytes`] reads the slot's bytes as they are.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{
+    ///     Completion, GENERIC_STATUS_INVALID_FIELD_IN_COMMAND, STATUS_CODE_TYPE_GENERIC,
+    /// };
+    ///
+    /// // The controller refused command 12 from submission queue 0 with Invalid Field in Command
+    /// // and Do Not Retry, consumed it (head 5), and wrote the entry with the phase tag set.
+    /// let status = 1 << 14 | u32::from(GENERIC_STATUS_INVALID_FIELD_IN_COMMAND);
+    /// let completion = Completion::from_dwords([0, 0, 5, 12 | 1 << 16 | status << 17]);
+    /// assert_eq!(completion.command_id, 12);
+    /// assert_eq!(completion.submission_queue_head, 5);
+    /// assert!(completion.phase);
+    /// assert!(!completion.is_success());
+    /// assert_eq!(completion.status_code_type(), STATUS_CODE_TYPE_GENERIC);
+    /// assert_eq!(completion.status_code(), GENERIC_STATUS_INVALID_FIELD_IN_COMMAND);
+    /// assert!(completion.is_retry_refused()); // the same command would fail again
+    /// assert!(!completion.has_more_status_information());
+    /// ```
+    #[must_use]
     pub fn from_dwords(dwords: [u32; 4]) -> Self {
         Completion {
             result: dwords[0],
@@ -50,6 +73,35 @@ impl Completion {
             phase: Self::is_phase_tag_set(dwords[3]),
             status: (dwords[3] >> 17) as u16,
         }
+    }
+
+    /// Decode the 16 bytes of a completion queue slot as the controller wrote them: four
+    /// little-endian dwords, dword 0 first. The same entry as [`Completion::from_dwords`] on any
+    /// host.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::Completion;
+    ///
+    /// let mut slot = [0u8; 16];
+    /// slot[8] = 1; // submission queue head 1
+    /// slot[12] = 7; // command identifier 7
+    /// slot[14] = 1; // the phase tag
+    /// let completion = Completion::from_le_bytes(slot);
+    /// assert_eq!(completion, Completion::from_dwords([0, 0, 1, 7 | 1 << 16]));
+    /// ```
+    #[must_use]
+    pub fn from_le_bytes(bytes: [u8; 16]) -> Self {
+        let dword = |index: usize| {
+            u32::from_le_bytes([
+                bytes[4 * index],
+                bytes[4 * index + 1],
+                bytes[4 * index + 2],
+                bytes[4 * index + 3],
+            ])
+        };
+        Self::from_dwords([dword(0), dword(1), dword(2), dword(3)])
     }
 
     /// True when the phase tag (`P`, bit 16) of a completion entry's dword 3 is set, read before
@@ -169,6 +221,15 @@ mod tests {
         assert_eq!(parts(u32::MAX), (false, 0xff, 7, 3, true, true));
         // A status code type of 1 (command specific) with code 0 is a failure, not a success.
         assert_eq!(parts(1 << 25), (false, 0, 1, 0, false, false));
+    }
+
+    #[test]
+    fn the_byte_form_reads_each_dword_little_endian_in_order() {
+        let bytes: [u8; 16] = core::array::from_fn(|index| index as u8 + 1);
+        assert_eq!(
+            Completion::from_le_bytes(bytes),
+            Completion::from_dwords([0x0403_0201, 0x0807_0605, 0x0c0b_0a09, 0x100f_0e0d])
+        );
     }
 
     #[test]

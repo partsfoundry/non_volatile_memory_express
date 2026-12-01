@@ -9,11 +9,12 @@ commands.
 Expected to fail: the harness's `assert!(start.contains(command_id))` in the accepted branch.
 
 diff --git a/src/command_identifier_set.rs b/src/command_identifier_set.rs
+index 1ca1f4c..7c31def 100644
 --- a/src/command_identifier_set.rs
 +++ b/src/command_identifier_set.rs
-@@ -73,9 +73,6 @@
-     /// Release `command_id`, from an owned completion, so it can be acquired again. A
-     /// [`NotInFlightError`] if it is not in flight, with the set unchanged.
+@@ -79,9 +79,6 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
+     /// [`NotInFlightError`] if `command_id` is not in flight: never acquired, already released or
+     /// beyond the set. The set is unchanged.
      pub fn release(&mut self, command_id: u16) -> Result<(), NotInFlightError> {
 -        if !self.contains(command_id) {
 -            return Err(NotInFlightError { command_id });

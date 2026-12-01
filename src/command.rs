@@ -19,6 +19,16 @@ pub const ADMIN_DELETE_IO_COMPLETION_QUEUE: u8 = 0x04;
 /// ([`CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER`],
 /// [`CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE`]).
 pub const ADMIN_IDENTIFY: u8 = 0x06;
+/// Set a feature of the controller, such as [`FEATURE_IDENTIFIER_NUMBER_OF_QUEUES`] (admin
+/// opcode, section 5.21).
+#[doc(alias = "Set Features")]
+pub const ADMIN_SET_FEATURES: u8 = 0x09;
+
+/// The Feature Identifier (`FID`) of Number of Queues (section 5.21.1.7): how many I/O submission
+/// and completion queues the host asks the controller to allocate.
+#[doc(alias = "FID")]
+#[doc(alias = "Number of Queues")]
+pub const FEATURE_IDENTIFIER_NUMBER_OF_QUEUES: u8 = 0x07;
 
 /// Non-volatile memory (NVM) I/O command set opcodes (section 6). Flush is opcode 0, and it
 /// is mandatory: section 6.8 requires every controller to implement it, so a caller can offer a
@@ -48,11 +58,30 @@ pub const CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER: u32 = 0x01;
 #[doc(alias = "CNS")]
 pub const CONTROLLER_OR_NAMESPACE_STRUCTURE_ACTIVE_NAMESPACE_LIST: u32 = 0x02;
 
-/// One 64-byte submission queue entry, as the sixteen dwords the driver writes. `#[repr(C)]` so a
-/// caller can copy it into the ring as-is; the wire format is little-endian dwords and both target
-/// instruction sets are little-endian.
+/// One 64-byte submission queue entry, as sixteen dwords.
+///
+/// Each dword is a host value. The specification lays the entry out as little-endian dwords, so on
+/// a little-endian host the `#[repr(C)]` array is the entry's bytes and a caller can copy it into
+/// the ring as it is. On any host, [`Command::to_le_bytes`] gives the 64 bytes in wire order.
+///
+/// # Examples
+///
+/// ```
+/// use non_volatile_memory_express::{Command, PhysicalRegionPagePair};
+///
+/// // Command identifier 3 reads four blocks from logical block 0x10 of namespace 1, into one page.
+/// let pages = PhysicalRegionPagePair { first_entry: 0x8000, second_entry: 0 };
+/// let read = Command::read(3, 1, 0x10, 4, pages);
+/// let bytes = read.to_le_bytes();
+/// assert_eq!(bytes[0], 0x02); // the Read opcode
+/// assert_eq!(&bytes[2..4], &[3, 0]); // the command identifier
+/// assert_eq!(&bytes[4..8], &[1, 0, 0, 0]); // the namespace
+/// assert_eq!(&bytes[24..28], &[0x00, 0x80, 0, 0]); // the first page entry
+/// assert_eq!(&bytes[40..44], &[0x10, 0, 0, 0]); // the starting logical block
+/// assert_eq!(&bytes[48..50], &[3, 0]); // four blocks, 0-based on the wire
+/// ```
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Command(pub [u32; 16]);
 
 impl Command {
@@ -77,6 +106,23 @@ impl Command {
 
     /// Identify (admin): the 4096-byte data structure named by `controller_or_namespace_structure`
     /// lands at `data_physical_address`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_IDENTIFY, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, Command,
+    /// };
+    ///
+    /// // Command identifier 2 asks for namespace 1's data structure, written to bus address 0x9000.
+    /// let identify = Command::identify(2, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, 1, 0x9000);
+    /// let bytes = identify.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_IDENTIFY);
+    /// assert_eq!(&bytes[4..8], &[1, 0, 0, 0]); // the namespace
+    /// assert_eq!(&bytes[24..28], &[0x00, 0x90, 0, 0]); // where the answer lands
+    /// assert_eq!(&bytes[40..44], &[0, 0, 0, 0]); // the selector: a namespace
+    /// ```
+    #[must_use]
     pub fn identify(
         command_id: u16,
         controller_or_namespace_structure: u32,
@@ -104,6 +150,20 @@ impl Command {
     /// # Panics
     ///
     /// On `entries` below 2, the specification's minimum queue size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{ADMIN_CREATE_IO_COMPLETION_QUEUE, Command};
+    ///
+    /// // Command identifier 4 creates completion queue 1, 64 entries deep, at bus address 0x20000.
+    /// let create = Command::create_io_completion_queue(4, 1, 64, 0x2_0000);
+    /// let bytes = create.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_CREATE_IO_COMPLETION_QUEUE);
+    /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
+    /// assert_eq!(&bytes[44..48], &[1, 0, 0, 0]); // physically contiguous, interrupts off
+    /// ```
+    #[must_use]
     pub fn create_io_completion_queue(
         command_id: u16,
         queue_id: u16,
@@ -133,6 +193,21 @@ impl Command {
     /// # Panics
     ///
     /// On `entries` below 2, the specification's minimum queue size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{ADMIN_CREATE_IO_SUBMISSION_QUEUE, Command};
+    ///
+    /// // Command identifier 5 creates submission queue 1, 64 entries deep, at bus address 0x30000,
+    /// // completing into completion queue 1.
+    /// let create = Command::create_io_submission_queue(5, 1, 64, 1, 0x3_0000);
+    /// let bytes = create.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_CREATE_IO_SUBMISSION_QUEUE);
+    /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
+    /// assert_eq!(&bytes[44..48], &[1, 0, 1, 0]); // physically contiguous, completion queue 1
+    /// ```
+    #[must_use]
     pub fn create_io_submission_queue(
         command_id: u16,
         queue_id: u16,
@@ -160,6 +235,18 @@ impl Command {
     ///
     /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
     /// check it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{ADMIN_DELETE_IO_SUBMISSION_QUEUE, Command};
+    ///
+    /// let delete = Command::delete_io_submission_queue(6, 1);
+    /// let bytes = delete.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_DELETE_IO_SUBMISSION_QUEUE);
+    /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+    /// ```
+    #[must_use]
     pub fn delete_io_submission_queue(command_id: u16, queue_id: u16) -> Self {
         let mut command = Self::new(ADMIN_DELETE_IO_SUBMISSION_QUEUE, command_id, 0, 0, 0);
         command.0[10] = queue_id as u32;
@@ -171,6 +258,19 @@ impl Command {
     ///
     /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
     /// check it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{ADMIN_DELETE_IO_COMPLETION_QUEUE, Command};
+    ///
+    /// // Delete the submission queue first, then the completion queue it was paired with.
+    /// let delete = Command::delete_io_completion_queue(7, 1);
+    /// let bytes = delete.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_DELETE_IO_COMPLETION_QUEUE);
+    /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+    /// ```
+    #[must_use]
     pub fn delete_io_completion_queue(command_id: u16, queue_id: u16) -> Self {
         let mut command = Self::new(ADMIN_DELETE_IO_COMPLETION_QUEUE, command_id, 0, 0, 0);
         command.0[10] = queue_id as u32;
@@ -179,8 +279,14 @@ impl Command {
 
     /// Read (the NVM command set's I/O read): `blocks` logical blocks starting at `starting_logical_block`, into the
     /// pages `pages` names. `blocks` is the real count; the wire field is 0-based and this builder
-    /// does the subtraction, so a caller cannot get the off-by-one wrong. `blocks` must be nonzero
-    /// (asserted: zero would wrap to 65536).
+    /// does the subtraction, so a caller cannot get the off-by-one wrong.
+    ///
+    /// The [`Command`] documentation has an example.
+    ///
+    /// # Panics
+    ///
+    /// On `blocks` of 0, which the 0-based wire field cannot carry: it would wrap to 65536.
+    #[must_use]
     pub fn read(
         command_id: u16,
         namespace_id: u32,
@@ -205,11 +311,43 @@ impl Command {
     /// **Mandatory for every controller**, so a caller can offer a flush without negotiating
     /// anything. A controller with no volatile write cache completes it as a no-op, and that is a
     /// truthful yes rather than a silent one: the data really is durable.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{Command, NON_VOLATILE_MEMORY_FLUSH};
+    ///
+    /// let flush = Command::flush(8, 1);
+    /// let bytes = flush.to_le_bytes();
+    /// assert_eq!(bytes[0], NON_VOLATILE_MEMORY_FLUSH);
+    /// assert_eq!(&bytes[2..4], &[8, 0]); // the command identifier
+    /// assert_eq!(&bytes[4..8], &[1, 0, 0, 0]); // the namespace
+    /// assert!(bytes[8..].iter().all(|&byte| byte == 0)); // no data, no range
+    /// ```
+    #[must_use]
     pub fn flush(command_id: u16, namespace_id: u32) -> Self {
         Self::new(NON_VOLATILE_MEMORY_FLUSH, command_id, namespace_id, 0, 0)
     }
 
     /// WRITE (I/O): the same addressing as [`Command::read`], the other direction.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{Command, NON_VOLATILE_MEMORY_WRITE, PhysicalRegionPagePair};
+    ///
+    /// // Command identifier 9 writes one block to logical block 0 of namespace 1, from one page.
+    /// let pages = PhysicalRegionPagePair { first_entry: 0xa000, second_entry: 0 };
+    /// let write = Command::write(9, 1, 0, 1, pages);
+    /// let bytes = write.to_le_bytes();
+    /// assert_eq!(bytes[0], NON_VOLATILE_MEMORY_WRITE);
+    /// assert_eq!(&bytes[48..50], &[0, 0]); // one block, 0-based on the wire
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// On `blocks` of 0, which the 0-based wire field cannot carry: it would wrap to 65536.
+    #[must_use]
     pub fn write(
         command_id: u16,
         namespace_id: u32,
@@ -225,6 +363,65 @@ impl Command {
             blocks,
             pages,
         )
+    }
+
+    /// Set Features, Number of Queues (admin, section 5.21.1.7): ask the controller for
+    /// `submission_queues` I/O submission queues and `completion_queues` I/O completion queues,
+    /// not counting the admin pair. A host sends it once after it enables the controller and before
+    /// it creates any I/O queue. `submission_queues` and `completion_queues` are the real counts;
+    /// the wire fields are 0-based and this builder does the subtraction.
+    ///
+    /// The controller may allocate a different number. Dword 0 of the completion,
+    /// [`crate::Completion::result`], carries the counts it allocated, also 0-based: submission
+    /// queues in bits 0:15 and completion queues in bits 16:31. The caller creates no more queues
+    /// than that.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_SET_FEATURES, Command, FEATURE_IDENTIFIER_NUMBER_OF_QUEUES,
+    /// };
+    ///
+    /// // Command identifier 1 asks for one I/O submission queue and one I/O completion queue.
+    /// let set = Command::set_number_of_queues(1, 1, 1);
+    /// let bytes = set.to_le_bytes();
+    /// assert_eq!(bytes[0], ADMIN_SET_FEATURES);
+    /// assert_eq!(bytes[40], FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
+    /// assert_eq!(&bytes[44..48], &[0, 0, 0, 0]); // one of each, 0-based on the wire
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// On either count of 0: a host that sends this command asks for at least one queue of each
+    /// kind, and the 0-based wire field cannot carry 0.
+    #[doc(alias = "Set Features")]
+    #[doc(alias = "Number of Queues")]
+    #[must_use]
+    pub fn set_number_of_queues(
+        command_id: u16,
+        submission_queues: u16,
+        completion_queues: u16,
+    ) -> Self {
+        assert!(
+            submission_queues != 0 && completion_queues != 0,
+            "a host asks for at least one queue of each kind"
+        );
+        let mut command = Self::new(ADMIN_SET_FEATURES, command_id, 0, 0, 0);
+        command.0[10] = u32::from(FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
+        command.0[11] = u32::from(submission_queues - 1) | u32::from(completion_queues - 1) << 16;
+        command
+    }
+
+    /// The 64 bytes of the entry in the order the controller reads them: each dword
+    /// little-endian, dword 0 first. A caller on any host writes these to the ring.
+    #[must_use]
+    pub fn to_le_bytes(&self) -> [u8; 64] {
+        let mut bytes = [0u8; 64];
+        for (chunk, dword) in bytes.chunks_exact_mut(4).zip(self.0) {
+            chunk.copy_from_slice(&dword.to_le_bytes());
+        }
+        bytes
     }
 
     /// The body `read` and `write` share, which differ only in their opcode.
@@ -398,13 +595,53 @@ mod tests {
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_one_entry_completion_queue_is_refused() {
-        Command::create_io_completion_queue(1, 1, 1, 0x2000);
+        let _ = Command::create_io_completion_queue(1, 1, 1, 0x2000);
     }
 
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_zero_entry_submission_queue_is_refused_rather_than_overflowing() {
-        Command::create_io_submission_queue(1, 1, 0, 1, 0x3000);
+        let _ = Command::create_io_submission_queue(1, 1, 0, 1, 0x3000);
+    }
+
+    #[test]
+    fn set_number_of_queues_names_the_feature_and_packs_both_counts_0_based() {
+        let mut expected = [0u32; 16];
+        expected[0] = ADMIN_SET_FEATURES as u32 | 3 << 16;
+        expected[10] = 0x07;
+        expected[11] = 4 | 6 << 16;
+        assert_eq!(Command::set_number_of_queues(3, 5, 7).0, expected);
+        // The widest counts: 65,535 queues of each kind, 0xfffe on the wire.
+        assert_eq!(
+            Command::set_number_of_queues(3, u16::MAX, u16::MAX).0[11],
+            0xfffe | 0xfffe << 16
+        );
+        assert_eq!(Command::set_number_of_queues(3, 1, 1).0[11], 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a host asks for at least one queue of each kind")]
+    fn set_number_of_queues_refuses_zero_submission_queues() {
+        let _ = Command::set_number_of_queues(1, 0, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a host asks for at least one queue of each kind")]
+    fn set_number_of_queues_refuses_zero_completion_queues() {
+        let _ = Command::set_number_of_queues(1, 1, 0);
+    }
+
+    #[test]
+    fn the_byte_form_puts_each_dword_little_endian_in_order() {
+        let mut dwords = [0u32; 16];
+        for (index, dword) in dwords.iter_mut().enumerate() {
+            *dword = 0x0403_0201 + 0x1010_1010 * index as u32;
+        }
+        let bytes = Command(dwords).to_le_bytes();
+        for (index, chunk) in bytes.chunks_exact(4).enumerate() {
+            let low = 1 + 0x10 * index as u8;
+            assert_eq!(chunk, [low, low + 1, low + 2, low + 3], "dword {index}");
+        }
     }
 
     #[test]

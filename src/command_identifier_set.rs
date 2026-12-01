@@ -60,6 +60,7 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
 
     /// Acquire the lowest free identifier and mark it in flight. `None` when every identifier is in
     /// flight, and the set is unchanged: the driver waits for a completion before it pushes more.
+    #[must_use = "an acquired identifier stays in flight until it is released"]
     pub fn acquire(&mut self) -> Option<u16> {
         for (index, word) in self.words.iter_mut().enumerate() {
             if *word != u64::MAX {
@@ -71,8 +72,12 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
         None
     }
 
-    /// Release `command_id`, from an owned completion, so it can be acquired again. A
-    /// [`NotInFlightError`] if it is not in flight, with the set unchanged.
+    /// Release `command_id`, from an owned completion, so it can be acquired again.
+    ///
+    /// # Errors
+    ///
+    /// [`NotInFlightError`] if `command_id` is not in flight: never acquired, already released or
+    /// beyond the set. The set is unchanged.
     pub fn release(&mut self, command_id: u16) -> Result<(), NotInFlightError> {
         if !self.contains(command_id) {
             return Err(NotInFlightError { command_id });
@@ -113,7 +118,7 @@ impl<const WORDS: usize> Default for CommandIdentifierSet<WORDS> {
 /// acquired, already released, or beyond the set. A completion that carries one answers no command
 /// the driver is waiting on, so the controller is broken or hostile, and the driver decides what
 /// to do with it; the set itself is unchanged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct NotInFlightError {
     /// The identifier the completion carried.
@@ -160,7 +165,7 @@ mod tests {
     fn release_frees_exactly_one_identifier_and_refuses_one_not_in_flight() {
         let mut identifiers = CommandIdentifierSet::<2>::new();
         for _ in 0..128 {
-            identifiers.acquire();
+            let _ = identifiers.acquire();
         }
         assert_eq!(identifiers.release(70), Ok(()));
         assert!(!identifiers.contains(70) && identifiers.contains(69) && identifiers.contains(71));

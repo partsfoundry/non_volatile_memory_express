@@ -19,6 +19,10 @@ impl SubmissionQueue {
     /// A fresh ring of `entries` slots (at least 2: a one-slot ring cannot distinguish full from
     /// empty in tail/head form, and the specification's minimum queue size is 2).
     ///
+    /// `entries` is a `u16`, so a ring holds at most 65,535 entries, where the specification allows
+    /// a controller to accept 65,536 ([`crate::Capabilities::maximum_queue_entries`]). A caller
+    /// that wants the deepest queue such a controller accepts creates one of 65,535 entries.
+    ///
     /// # Panics
     ///
     /// On `entries` below 2.
@@ -42,6 +46,7 @@ impl SubmissionQueue {
     /// The caller issues a write barrier between the stores of the entry in the slot and the write
     /// of the tail doorbell, so that a weakly ordered host never lets the controller fetch the
     /// entry before its contents arrive.
+    #[must_use = "the slot is where the caller writes the command"]
     pub fn push(&mut self) -> Option<u16> {
         let next = (self.tail + 1) % self.entries;
         if next == self.head {
@@ -67,9 +72,12 @@ impl SubmissionQueue {
     ///
     /// The value comes from the controller, so it is checked rather than trusted. The controller
     /// consumes commands in order and never past the tail, so its head can only move forward from
-    /// the one last recorded, round the ring, as far as [`SubmissionQueue::tail`]. Any other value
-    /// (one outside the ring, one behind the recorded head, one past the tail) is an
-    /// [`ImpossibleHeadError`], and the ring is left as it was: accepting it would let
+    /// the one last recorded, round the ring, as far as [`SubmissionQueue::tail`].
+    ///
+    /// # Errors
+    ///
+    /// [`ImpossibleHeadError`] for any other value: one outside the ring, one behind the recorded
+    /// head or one past the tail. The ring is left as it was, since accepting the value would let
     /// [`SubmissionQueue::push`] hand out slots holding commands the controller has not read.
     ///
     /// # Examples
@@ -108,7 +116,7 @@ impl SubmissionQueue {
 /// [`SubmissionQueue::record_head`]: outside the ring, behind the head already recorded, or past
 /// the tail. A controller that reports one is broken or hostile, and the driver decides what to do
 /// with it (reset the controller, fail the queue); the ring itself is unchanged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ImpossibleHeadError {
     /// The head the controller reported.
@@ -171,6 +179,10 @@ pub struct CompletionQueue {
 impl CompletionQueue {
     /// A fresh ring of `entries` slots, phase starting true (see the struct docs).
     ///
+    /// `entries` is a `u16`, so a ring holds at most 65,535 entries, where the specification allows
+    /// a controller to accept 65,536 ([`crate::Capabilities::maximum_queue_entries`]). A caller
+    /// that wants the deepest queue such a controller accepts creates one of 65,535 entries.
+    ///
     /// # Panics
     ///
     /// On `entries` below 2.
@@ -216,6 +228,11 @@ impl CompletionQueue {
 
     /// Consume the entry at the head: advance, flipping the expected phase on wrap. Returns the
     /// new head, which the caller writes to this queue's [`crate::doorbell`].
+    ///
+    /// It advances whether or not the entry at the head belonged to the driver, so a caller pops
+    /// only after [`CompletionQueue::is_owned`] said yes. [`CompletionQueue::pop_if_owned`] does
+    /// both in one call.
+    #[must_use = "the new head is what the caller writes to the completion head doorbell"]
     pub fn pop(&mut self) -> u16 {
         self.head += 1;
         if self.head == self.entries {
@@ -223,6 +240,32 @@ impl CompletionQueue {
             self.phase = !self.phase;
         }
         self.head
+    }
+
+    /// Consume the entry at the head if it belongs to the driver: when `completion`, decoded from
+    /// the slot at [`CompletionQueue::head`], passes [`CompletionQueue::is_owned`], advance as
+    /// [`CompletionQueue::pop`] does and return the new head. `None` for a stale entry, with the
+    /// queue unchanged, so a caller that polls with it cannot lose its place in the phase.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{Completion, CompletionQueue};
+    ///
+    /// let mut queue = CompletionQueue::new(2);
+    /// let stale = Completion::from_dwords([0; 4]); // the zeros the ring starts with
+    /// assert_eq!(queue.pop_if_owned(&stale), None);
+    /// assert_eq!(queue.head(), 0);
+    ///
+    /// let fresh = Completion::from_dwords([0, 0, 1, 7 | (1 << 16)]); // phase set, identifier 7
+    /// assert_eq!(queue.pop_if_owned(&fresh), Some(1)); // write 1 to the head doorbell
+    /// ```
+    #[must_use = "the new head is what the caller writes to the completion head doorbell"]
+    pub fn pop_if_owned(&mut self, completion: &Completion) -> Option<u16> {
+        if !self.is_owned(completion) {
+            return None;
+        }
+        Some(self.pop())
     }
 }
 
@@ -237,7 +280,7 @@ mod tests {
         let mut last = true;
         for _ in 0..9 {
             assert!(queue.head() < 3);
-            queue.pop();
+            let _ = queue.pop();
             let phase_now = queue.is_owned(&Completion::from_dwords([0, 0, 0, 1 << 16]));
             if phase_now != last {
                 flips += 1;
@@ -258,9 +301,32 @@ mod tests {
                     queue.is_owned(&Completion::from_dwords([0, 0, 0, dword_three]))
                 );
             }
-            queue.pop();
-            queue.pop();
+            let _ = queue.pop();
+            let _ = queue.pop();
         }
+    }
+
+    #[test]
+    fn pop_if_owned_advances_on_an_owned_entry_and_on_nothing_else() {
+        let mut queue = CompletionQueue::new(2);
+        let (zeros, ones) = (
+            Completion::from_dwords([0; 4]),
+            Completion::from_dwords([0, 0, 0, 1 << 16]),
+        );
+        // Two laps: phase 1 entries are fresh on the first, phase 0 entries on the second.
+        for (fresh, stale) in [(ones, zeros), (zeros, ones)] {
+            for expected in [1, 0] {
+                let before = queue;
+                assert_eq!(queue.pop_if_owned(&stale), None);
+                assert_eq!(queue, before, "a stale entry changes nothing");
+                assert_eq!(queue.pop_if_owned(&fresh), Some(expected));
+                assert_eq!(queue.head(), expected);
+            }
+        }
+        assert!(
+            queue.expects_phase_tag_set(),
+            "two wraps flip the phase back"
+        );
     }
 
     #[test]
@@ -268,9 +334,9 @@ mod tests {
         // A bound check alone is satisfied by a constant 0 or 1. Assert the actual progression.
         let mut queue = CompletionQueue::new(4);
         assert_eq!(queue.head(), 0);
-        queue.pop();
+        let _ = queue.pop();
         assert_eq!(queue.head(), 1);
-        queue.pop();
+        let _ = queue.pop();
         assert_eq!(queue.head(), 2);
     }
 
