@@ -1,0 +1,25 @@
+--- src/queues.rs
++++ replace SubmissionQueue::duplicate -> Self with Default::default()
+@@ -17,21 +17,17 @@
+     /// The controller's head, updated from each completion's [`Completion::submission_queue_head`].
+     pub(crate) head: u16,
+ }
+ 
+ impl SubmissionQueue {
+     /// An exact copy, for a test or proof that checks a refusal leaves the ring unchanged.
+     #[cfg(any(test, kani))]
+     pub(crate) fn duplicate(&self) -> Self {
+-        SubmissionQueue {
+-            entries: self.entries,
+-            tail: self.tail,
+-            head: self.head,
+-        }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// A fresh ring of `entries` slots (at least 2: a one-slot ring cannot distinguish full from
+     /// empty in tail/head form, and the specification's minimum queue size is 2).
+     ///
+     /// `entries` is a `u16`, so a ring holds at most 65,535 entries, where the specification allows
+     /// a controller to accept 65,536 ([`crate::Capabilities::maximum_queue_entries`]). A caller
+     /// that wants the deepest queue such a controller accepts creates one of 65,535 entries.

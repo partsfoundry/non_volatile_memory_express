@@ -1,0 +1,35 @@
+--- src/identify.rs
++++ replace IdentifyNamespace::blocks_per_transfer -> Result<u16, NamespaceError> with Ok(0)
+@@ -162,31 +162,17 @@
+     ///     Err(NamespaceError::TooManyLogicalBlocks { logical_blocks: 65_536, .. })
+     /// ));
+     /// assert!(matches!(
+     ///     namespace.blocks_per_transfer(1000),
+     ///     Err(NamespaceError::UnitNotWholeLogicalBlocks { logical_block_bytes: 512, .. })
+     /// ));
+     /// ```
+     pub fn blocks_per_transfer(&self, unit_bytes: u64) -> Result<u16, NamespaceError> {
+-        let logical_block_bytes = 1u64 << self.logical_block_size_shift;
+-        if unit_bytes == 0 {
+-            return Err(NamespaceError::ZeroUnitBytes);
+-        }
+-        if unit_bytes & (logical_block_bytes - 1) != 0 {
+-            return Err(NamespaceError::UnitNotWholeLogicalBlocks {
+-                unit_bytes,
+-                logical_block_bytes,
+-            });
+-        }
+-        let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+-        u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
+-            unit_bytes,
+-            logical_blocks,
+-        })
++        Ok(0) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// The two facts a driver needs from the 4096-byte Identify Controller structure (the one
+ /// [`crate::CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER`] selects): the Maximum Data Transfer Size (`MDTS`, byte 77) and the Number of Namespaces (`NN`, bytes 516
+ /// to 519). Every value the controller may write in them is accepted, since each has a meaning.
+ ///
+ /// # Errors

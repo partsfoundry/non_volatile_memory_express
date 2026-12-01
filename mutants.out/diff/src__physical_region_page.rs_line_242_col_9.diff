@@ -1,0 +1,55 @@
+--- src/physical_region_page.rs
++++ replace <impl core::fmt::Display for PhysicalRegionPageError>::fmt -> core::fmt::Result with Ok(Default::default())
+@@ -234,51 +234,17 @@
+         entries: u64,
+         /// The entries the caller's list holds.
+         list_entries: usize,
+     },
+ }
+ 
+ impl core::fmt::Display for PhysicalRegionPageError {
+     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+-        match self {
+-            PhysicalRegionPageError::EmptyTransfer => {
+-                formatter.write_str("the transfer is empty, and no command carries 0 bytes")
+-            }
+-            PhysicalRegionPageError::BeyondAddressSpace {
+-                base_physical_address,
+-                length_bytes,
+-            } => write!(
+-                formatter,
+-                "a transfer of {length_bytes} bytes at {base_physical_address:#x} runs past the \
+-                 64-bit address space"
+-            ),
+-            PhysicalRegionPageError::NeedsList { pages } => write!(
+-                formatter,
+-                "the transfer touches {pages} pages, and a pair names at most 2 without a list"
+-            ),
+-            PhysicalRegionPageError::MisalignedList {
+-                list_physical_address,
+-            } => write!(
+-                formatter,
+-                "the list at {list_physical_address:#x} is not 8-byte aligned"
+-            ),
+-            PhysicalRegionPageError::ListCrossesPage { entries, room } => write!(
+-                formatter,
+-                "the transfer needs {entries} list entries, and the list's page has room for \
+-                 {room}"
+-            ),
+-            PhysicalRegionPageError::ListTooShort {
+-                entries,
+-                list_entries,
+-            } => write!(
+-                formatter,
+-                "the transfer needs {entries} list entries, and the list holds {list_entries}"
+-            ),
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for PhysicalRegionPageError {}
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;

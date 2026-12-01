@@ -7,7 +7,10 @@ use crate::completion::Completion;
 /// ring. The controller's consumption (via [`Completion::submission_queue_head`]) is recorded by
 /// [`SubmissionQueue::record_head`], and [`SubmissionQueue::push`] answers `None` when the ring is
 /// full, keeping one slot empty so a full ring is distinguishable from an empty one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The ring is neither `Clone` nor `Copy`: a copy would hand out the same slots as the original,
+/// and two commands would land in one entry.
+#[derive(Debug, PartialEq, Eq)]
 pub struct SubmissionQueue {
     pub(crate) entries: u16,
     pub(crate) tail: u16,
@@ -16,6 +19,16 @@ pub struct SubmissionQueue {
 }
 
 impl SubmissionQueue {
+    /// An exact copy, for a test or proof that checks a refusal leaves the ring unchanged.
+    #[cfg(any(test, kani))]
+    pub(crate) fn duplicate(&self) -> Self {
+        SubmissionQueue {
+            entries: self.entries,
+            tail: self.tail,
+            head: self.head,
+        }
+    }
+
     /// A fresh ring of `entries` slots (at least 2: a one-slot ring cannot distinguish full from
     /// empty in tail/head form, and the specification's minimum queue size is 2).
     ///
@@ -39,7 +52,7 @@ impl SubmissionQueue {
     }
 
     /// Claim the slot for one command: returns the slot index to write, advancing the tail. The
-    /// caller then rings [`crate::doorbell`] with [`SubmissionQueue::tail`]. Returns `None`, and
+    /// caller then rings [`crate::Capabilities::doorbell`] with [`SubmissionQueue::tail`]. Returns `None`, and
     /// changes nothing, when the ring is full: the controller has not yet consumed enough
     /// commands, and the caller decides whether that is a bug or a reason to wait.
     ///
@@ -90,11 +103,10 @@ impl SubmissionQueue {
     /// assert_eq!(queue.push(), Some(1)); // the tail is now 2
     ///
     /// assert!(queue.record_head(1).is_ok()); // one command consumed
-    /// let before = queue;
     /// assert!(queue.record_head(3).is_err()); // past the tail: never submitted
     /// assert!(queue.record_head(0).is_err()); // behind the recorded head
     /// assert!(queue.record_head(9).is_err()); // outside the ring
-    /// assert_eq!(queue, before, "a refused head changes nothing");
+    /// assert_eq!((queue.head(), queue.tail()), (1, 2), "a refused head changes nothing");
     /// assert!(queue.record_head(2).is_ok()); // the controller caught up
     /// ```
     pub fn record_head(&mut self, head: u16) -> Result<(), ImpossibleHeadError> {
@@ -156,7 +168,7 @@ impl core::error::Error for ImpossibleHeadError {}
 /// // The controller's first completion, phase bit set, for command id 7.
 /// let fresh = Completion::from_dwords([0, 0, 0, 7 | (1 << 16)]);
 /// assert!(queue.is_owned(&fresh));
-/// assert_eq!(fresh.command_id, 7);
+/// assert_eq!(fresh.command_id.get(), 7);
 /// assert!(fresh.is_success());
 /// assert_eq!(queue.pop(), 1); // the value the driver writes to the completion head doorbell
 ///
@@ -169,7 +181,10 @@ impl core::error::Error for ImpossibleHeadError {}
 /// assert!(!queue.is_owned(&fresh));
 /// assert!(queue.is_owned(&stale));
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The ring is neither `Clone` nor `Copy`: a copy would expect the same slots as the original,
+/// and one completion would be popped twice.
+#[derive(Debug, PartialEq, Eq)]
 pub struct CompletionQueue {
     pub(crate) entries: u16,
     pub(crate) head: u16,
@@ -177,6 +192,16 @@ pub struct CompletionQueue {
 }
 
 impl CompletionQueue {
+    /// An exact copy, for a test that checks a refusal leaves the ring unchanged.
+    #[cfg(test)]
+    pub(crate) fn duplicate(&self) -> Self {
+        CompletionQueue {
+            entries: self.entries,
+            head: self.head,
+            phase: self.phase,
+        }
+    }
+
     /// A fresh ring of `entries` slots, phase starting true (see the struct docs).
     ///
     /// `entries` is a `u16`, so a ring holds at most 65,535 entries, where the specification allows
@@ -227,7 +252,8 @@ impl CompletionQueue {
     }
 
     /// Consume the entry at the head: advance, flipping the expected phase on wrap. Returns the
-    /// new head, which the caller writes to this queue's [`crate::doorbell`].
+    /// new head, which the caller writes to this queue's completion head doorbell
+    /// ([`crate::Capabilities::doorbell`]).
     ///
     /// It advances whether or not the entry at the head belonged to the driver, so a caller pops
     /// only after [`CompletionQueue::is_owned`] said yes. [`CompletionQueue::pop_if_owned`] does
@@ -316,7 +342,7 @@ mod tests {
         // Two laps: phase 1 entries are fresh on the first, phase 0 entries on the second.
         for (fresh, stale) in [(ones, zeros), (zeros, ones)] {
             for expected in [1, 0] {
-                let before = queue;
+                let before = queue.duplicate();
                 assert_eq!(queue.pop_if_owned(&stale), None);
                 assert_eq!(queue, before, "a stale entry changes nothing");
                 assert_eq!(queue.pop_if_owned(&fresh), Some(expected));
@@ -356,7 +382,7 @@ mod tests {
         let mut queue = SubmissionQueue::new(2);
         // Tail 1, head 0: one free slot left is the full condition.
         assert_eq!(queue.push(), Some(0));
-        let full = queue;
+        let full = queue.duplicate();
         assert_eq!(queue.push(), None);
         assert_eq!(queue, full, "a refused push leaves the ring as it was");
         // The controller consumes the command, and the ring accepts another.
@@ -378,7 +404,7 @@ mod tests {
                         tail,
                         head,
                     };
-                    let before = queue;
+                    let before = queue.duplicate();
                     let mut slot = head;
                     let mut reachable = false;
                     loop {

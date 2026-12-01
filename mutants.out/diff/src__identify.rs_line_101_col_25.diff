@@ -1,0 +1,21 @@
+--- src/identify.rs
++++ replace * with + in selected_format
+@@ -93,17 +93,17 @@
+         (flbas >> 5) & 0b11
+     } else {
+         0
+     };
+     let index = flbas & 0xf | upper << 4;
+     if index > last_index {
+         return Err(IdentifyError::FormatIndexOutOfRange { index, last_index });
+     }
+-    let entry = 128 + 4 * usize::from(index);
++    let entry = 128 + 4 + /* ~ changed by cargo-mutants ~ */ usize::from(index);
+     Ok(LogicalBlockFormat {
+         metadata_bytes: u16::from_le_bytes([data[entry], data[entry + 1]]),
+         data_shift: data[entry + 2],
+     })
+ }
+ 
+ /// One LBA format entry, as [`selected_format`] reads it.
+ struct LogicalBlockFormat {

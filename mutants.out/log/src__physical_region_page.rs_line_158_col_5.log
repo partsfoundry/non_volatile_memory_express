@@ -1,0 +1,106 @@
+
+*** src/physical_region_page.rs:158:5: replace physical_region_page_list -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> with Ok(Default::default())
+
+*** mutation diff:
+--- src/physical_region_page.rs
++++ replace physical_region_page_list -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> with Ok(Default::default())
+@@ -150,55 +150,17 @@
+ #[doc(alias = "PRP list")]
+ pub fn physical_region_page_list(
+     base_physical_address: u64,
+     length_bytes: u64,
+     page_size: PageSize,
+     list: &mut [u64],
+     list_physical_address: u64,
+ ) -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> {
+-    let pages = pages_touched(base_physical_address, length_bytes, page_size)?;
+-    if pages <= 2 {
+-        return physical_region_page_pair(base_physical_address, length_bytes, page_size);
+-    }
+-    let page_size_bytes = page_size.bytes();
+-    // Every page after the first takes one entry, and the entries must stay in the list's page.
+-    let entries = pages - 1;
+-    if list_physical_address % 8 != 0 {
+-        return Err(PhysicalRegionPageError::MisalignedList {
+-            list_physical_address,
+-        });
+-    }
+-    let room = (page_size_bytes - (list_physical_address & (page_size_bytes - 1))) / 8;
+-    if entries > room {
+-        return Err(PhysicalRegionPageError::ListCrossesPage { entries, room });
+-    }
+-    if entries > list.len() as u64 {
+-        return Err(PhysicalRegionPageError::ListTooShort {
+-            entries,
+-            list_entries: list.len(),
+-        });
+-    }
+-    let first_page = base_physical_address & !(page_size_bytes - 1);
+-    entries
+-        .checked_mul(page_size_bytes)
+-        .and_then(|span| first_page.checked_add(span))
+-        .ok_or(PhysicalRegionPageError::BeyondAddressSpace {
+-            base_physical_address,
+-            length_bytes,
+-        })?;
+-    let mut page = first_page;
+-    for entry in &mut list[..entries as usize] {
+-        page += page_size_bytes;
+-        *entry = page;
+-    }
+-    Ok(PhysicalRegionPagePair {
+-        first_entry: base_physical_address,
+-        second_entry: list_physical_address,
+-    })
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **A transfer the pointer builders cannot express**, refused by [`physical_region_page_pair`]
+ /// or [`physical_region_page_list`]. Each variant carries what it refused.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ #[non_exhaustive]
+ pub enum PhysicalRegionPageError {
+     /// The transfer is 0 bytes long, which no command carries.
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=non_volatile_memory_express@0.1.0-pre.5
+       Dirty non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp): the file `src/physical_region_page.rs` has changed (1796155569.603828682s, 1s after last build at 1796155568.980822439s)
+   Compiling non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `PhysicalRegionPagePair: Default` is not satisfied
+   --> src/physical_region_page.rs:158:8
+    |
+158 |     Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+    |        ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `PhysicalRegionPagePair`
+    |
+help: consider annotating `PhysicalRegionPagePair` with `#[derive(Default)]`
+    |
+ 11 + #[derive(Default)]
+ 12 | pub struct PhysicalRegionPagePair {
+    |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `non_volatile_memory_express` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error[E0277]: the trait bound `physical_region_page::PhysicalRegionPagePair: Default` is not satisfied
+   --> src/physical_region_page.rs:158:8
+    |
+158 |     Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+    |        ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `physical_region_page::PhysicalRegionPagePair`
+    |
+help: consider annotating `physical_region_page::PhysicalRegionPagePair` with `#[derive(Default)]`
+    |
+ 11 + #[derive(Default)]
+ 12 | pub struct PhysicalRegionPagePair {
+    |
+
+error: could not compile `non_volatile_memory_express` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

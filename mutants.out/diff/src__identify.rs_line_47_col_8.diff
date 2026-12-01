@@ -1,0 +1,21 @@
+--- src/identify.rs
++++ delete ! in parse_identify_namespace
+@@ -39,17 +39,17 @@
+ /// // A structure cut short of the format table is refused, and says how short it is.
+ /// let error = parse_identify_namespace(&structure[..200]).unwrap_err();
+ /// assert!(matches!(error, IdentifyError::Truncated { length_bytes: 200, .. }));
+ /// ```
+ pub fn parse_identify_namespace(data: &[u8]) -> Result<IdentifyNamespace, IdentifyError> {
+     let format = selected_format(data)?;
+     let mut namespace_size = [0u8; 8];
+     namespace_size.copy_from_slice(&data[0..8]);
+-    if !(9..=12).contains(&format.data_shift) {
++    if  /* ~ changed by cargo-mutants ~ */(9..=12).contains(&format.data_shift) {
+         return Err(IdentifyError::UnsupportedLogicalBlockSize {
+             logical_block_size_shift: format.data_shift,
+         });
+     }
+     if format.metadata_bytes != 0 {
+         return Err(IdentifyError::MetadataNotSupported {
+             metadata_bytes: format.metadata_bytes,
+             logical_block_size_shift: format.data_shift,

@@ -36,7 +36,7 @@ fuzz_target!(|data: &[u8]| {
             dwords[2] & 0xffff
         );
         assert_eq!(u32::from(completion.submission_queue_id), dwords[2] >> 16);
-        assert_eq!(u32::from(completion.command_id), dwords[3] & 0xffff);
+        assert_eq!(u32::from(completion.command_id.get()), dwords[3] & 0xffff);
         assert_eq!(completion.phase, dwords[3] & (1 << 16) != 0);
         assert_eq!(u32::from(completion.status), dwords[3] >> 17);
         assert!(completion.status < 1 << 15);
@@ -57,7 +57,7 @@ fuzz_target!(|data: &[u8]| {
         let ahead = |slot: u16| (u32::from(slot) + ring - u32::from(submission.head())) % ring;
         let reported = completion.submission_queue_head;
         let reachable = reported < slots && ahead(reported) <= ahead(submission.tail());
-        let before = submission;
+        let before = (submission.head(), submission.tail());
         match submission.record_head(reported) {
             Ok(()) => {
                 assert!(
@@ -65,12 +65,16 @@ fuzz_target!(|data: &[u8]| {
                     "accepted a head the controller cannot have reached"
                 );
                 assert_eq!(submission.head(), reported);
-                assert_eq!(submission.tail(), before.tail());
+                assert_eq!(submission.tail(), before.1);
             }
             Err(error) => {
                 assert!(!reachable, "refused a head the controller can have reached");
                 assert_eq!(error.head, reported);
-                assert_eq!(submission, before, "a refused head changed the ring");
+                assert_eq!(
+                    (submission.head(), submission.tail()),
+                    before,
+                    "a refused head changed the ring"
+                );
             }
         }
 

@@ -1,5 +1,7 @@
 //! **Completion queue entries**: the four dwords the controller writes, decoded.
 
+use crate::CommandId;
+
 /// One 16-byte completion queue entry, decoded from the four dwords the controller wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -16,7 +18,7 @@ pub struct Completion {
     pub submission_queue_id: u16,
     /// The command identifier (`CID`, dword 3 bits 0 to 15) the driver assigned, echoed back.
     #[doc(alias = "CID")]
-    pub command_id: u16,
+    pub command_id: CommandId,
     /// The phase tag (`P`): dword 3, bit 16. See [`crate::CompletionQueue::is_owned`].
     #[doc(alias = "P")]
     pub phase: bool,
@@ -54,7 +56,7 @@ impl Completion {
     /// // and Do Not Retry, consumed it (head 5), and wrote the entry with the phase tag set.
     /// let status = 1 << 14 | u32::from(GENERIC_STATUS_INVALID_FIELD_IN_COMMAND);
     /// let completion = Completion::from_dwords([0, 0, 5, 12 | 1 << 16 | status << 17]);
-    /// assert_eq!(completion.command_id, 12);
+    /// assert_eq!(completion.command_id.get(), 12);
     /// assert_eq!(completion.submission_queue_head, 5);
     /// assert!(completion.phase);
     /// assert!(!completion.is_success());
@@ -69,7 +71,7 @@ impl Completion {
             result: dwords[0],
             submission_queue_head: dwords[2] as u16,
             submission_queue_id: (dwords[2] >> 16) as u16,
-            command_id: dwords[3] as u16,
+            command_id: CommandId::new(dwords[3] as u16),
             phase: Self::is_phase_tag_set(dwords[3]),
             status: (dwords[3] >> 17) as u16,
         }
@@ -178,7 +180,7 @@ mod tests {
                 fresh.submission_queue_id,
                 fresh.command_id
             ),
-            (5, 1, 42)
+            (5, 1, CommandId::new(42))
         );
         assert_eq!(fresh.status, 0);
         assert!(queue.is_owned(&fresh));

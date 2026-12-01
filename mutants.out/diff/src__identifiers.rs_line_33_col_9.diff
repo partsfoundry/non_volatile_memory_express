@@ -1,0 +1,21 @@
+--- src/identifiers.rs
++++ replace CommandId::get -> u16 with 0
+@@ -25,17 +25,17 @@
+     #[must_use]
+     pub const fn new(value: u16) -> Self {
+         CommandId(value)
+     }
+ 
+     /// The identifier as the 16-bit value the wire carries.
+     #[must_use]
+     pub const fn get(self) -> u16 {
+-        self.0
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// **An I/O queue identifier** (`QID`): the number of an I/O submission or completion queue,
+ /// from 1 to 65,535. Queue identifier 0 names the admin pair, which the controller sets up from
+ /// its registers rather than from a command, so the queue builders that take this type cannot be
+ /// handed it. A doorbell is reached by the raw number instead, through
+ /// [`crate::Capabilities::doorbell`], since the admin pair has doorbells too.

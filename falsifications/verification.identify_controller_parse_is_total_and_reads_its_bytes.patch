@@ -8,7 +8,6 @@ transfer longer than the controller accepts, or split ones it would take whole.
 Expected to fail: the harness's `assert_eq!(controller.maximum_data_transfer_page_shift, data[77])`.
 
 diff --git a/src/identify.rs b/src/identify.rs
-index cea634e..abd7a6a 100644
 --- a/src/identify.rs
 +++ b/src/identify.rs
 @@ -216,7 +216,7 @@ pub fn parse_identify_controller(data: &[u8]) -> Result<IdentifyController, Iden

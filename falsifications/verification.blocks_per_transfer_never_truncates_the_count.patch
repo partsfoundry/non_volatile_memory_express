@@ -7,7 +7,6 @@ instead of refusing a count that does not fit. A unit of 65536 logical blocks th
 Expected to fail: the harness's `assert!(blocks >= 1)`.
 
 diff --git a/src/identify.rs b/src/identify.rs
-index cea634e..9c23cdf 100644
 --- a/src/identify.rs
 +++ b/src/identify.rs
 @@ -178,10 +178,7 @@ impl IdentifyNamespace {

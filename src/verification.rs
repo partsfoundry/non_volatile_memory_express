@@ -54,7 +54,7 @@ fn submission_push_stays_in_bounds() {
         tail,
         head,
     };
-    let before = queue;
+    let before = queue.duplicate();
     match queue.push() {
         Some(slot) => {
             assert!(!full);
@@ -86,18 +86,18 @@ fn distinct_doorbells_never_collide() {
     } else {
         Doorbell::CompletionHead
     };
-    let doorbell_stride_exponent: u32 = kani::any();
+    let capabilities = Capabilities::new(kani::any());
     if (first_queue_id, first_role) != (second_queue_id, second_role) {
         assert!(
-            doorbell(first_queue_id, first_role, doorbell_stride_exponent)
-                != doorbell(second_queue_id, second_role, doorbell_stride_exponent)
+            capabilities.doorbell(first_queue_id, first_role)
+                != capabilities.doorbell(second_queue_id, second_role)
         );
     }
 }
 
 /// Falsification: replayable `falsifications/verification.physical_region_page_pair_is_total_and_page_disciplined.patch`
 /// **PRP construction is total and never spans more pages than it names.** For any base,
-/// length and power-of-two page size, `physical_region_page_pair` either refuses or returns a pair
+/// length and page size up to 64 KiB, `physical_region_page_pair` either refuses or returns a pair
 /// whose two pointers cover the whole transfer: the second entry is zero exactly when one page
 /// suffices, and is page-aligned whenever it is used (the specification's requirement on every
 /// pointer after the first).
@@ -106,9 +106,10 @@ fn physical_region_page_pair_is_total_and_page_disciplined() {
     let base: u64 = kani::any();
     let length: u64 = kani::any();
     let shift: u32 = kani::any();
-    kani::assume((9..=16).contains(&shift));
+    kani::assume((12..=16).contains(&shift));
     let page = 1u64 << shift;
-    if let Some(pair) = physical_region_page_pair(base, length, page) {
+    let page_size = PageSize::new(page).unwrap();
+    if let Ok(pair) = physical_region_page_pair(base, length, page_size) {
         assert_eq!(pair.first_entry, base);
         let offset = base & (page - 1);
         if offset + length <= page {
@@ -122,7 +123,7 @@ fn physical_region_page_pair_is_total_and_page_disciplined() {
 
 /// Falsification: replayable `falsifications/verification.a_page_list_names_exactly_the_pages_after_the_first.patch`
 /// **A PRP list names exactly the transfer's pages after the first, each page-aligned, and stays
-/// in its own page.** For any base, length, list address and page size up to 4 KiB, and a list of
+/// in its own page.** For any base, length, list address and page size up to 16 KiB, and a list of
 /// four slots, `physical_region_page_list` either refuses with the list unchanged, returns the
 /// pair for a transfer of one or two pages with the list unchanged, or points PRP2 at the list and
 /// fills its first slots with the following pages in order: the last named page holds the
@@ -134,12 +135,14 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
     let length: u64 = kani::any();
     let list_physical_address: u64 = kani::any();
     let shift: u32 = kani::any();
-    kani::assume((9..=12).contains(&shift));
+    kani::assume((12..=14).contains(&shift));
     let page = 1u64 << shift;
+    let page_size = PageSize::new(page).unwrap();
     let before: [u64; 4] = kani::any();
     let mut list = before;
-    let result = physical_region_page_list(base, length, page, &mut list, list_physical_address);
-    let Some(pair) = result else {
+    let result =
+        physical_region_page_list(base, length, page_size, &mut list, list_physical_address);
+    let Ok(pair) = result else {
         assert!(list.iter().zip(before.iter()).all(|(new, old)| new == old));
         return;
     };
@@ -147,7 +150,7 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
     let offset = base & (page - 1);
     let span = offset + length;
     if span <= 2 * page {
-        assert_eq!(Some(pair), physical_region_page_pair(base, length, page));
+        assert_eq!(Ok(pair), physical_region_page_pair(base, length, page_size));
         assert!(list.iter().zip(before.iter()).all(|(new, old)| new == old));
         return;
     }
@@ -181,7 +184,8 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
 fn a_transfer_command_is_only_built_for_a_block_the_namespace_has() {
     let blocks_per_transfer: u16 = kani::any();
     kani::assume((1..=8).contains(&blocks_per_transfer));
-    let Ok(namespace) = Namespace::new(kani::any(), 4096, blocks_per_transfer) else {
+    let page_size = PageSize::new(4096).unwrap();
+    let Ok(namespace) = Namespace::new(kani::any(), 4096, blocks_per_transfer, page_size) else {
         // A unit of 4096 bytes is no whole number of 3-, 5-, 6- or 7-block logical blocks.
         assert!(4096 % blocks_per_transfer != 0);
         return;
@@ -194,9 +198,10 @@ fn a_transfer_command_is_only_built_for_a_block_the_namespace_has() {
     } else {
         Direction::Write
     };
+    let command_id = CommandId::new(1);
     if namespace
-        .transfer_command(1, 1, block, data_physical_address, 4096, direction)
-        .is_some()
+        .transfer_command(command_id, 1, block, data_physical_address, direction)
+        .is_ok()
     {
         assert!(namespace.holds_whole_block(block));
         // The transfer's last byte is inside the namespace, which is the property
@@ -216,16 +221,19 @@ fn a_transfer_command_names_only_logical_blocks_the_namespace_has() {
     let shift: u32 = kani::any();
     kani::assume(shift <= 3);
     let blocks_per_transfer = 1u16 << shift;
-    let namespace = Namespace::new(kani::any(), 4096, blocks_per_transfer).unwrap();
+    let page_size = PageSize::new(4096).unwrap();
+    let namespace = Namespace::new(kani::any(), 4096, blocks_per_transfer, page_size).unwrap();
     let block: u64 = kani::any();
     let direction = if kani::any() {
         Direction::Read
     } else {
         Direction::Write
     };
-    if let Some(command) = namespace.transfer_command(1, 1, block, 0x1000, 4096, direction) {
-        let starting_logical_block = u64::from(command.0[10]) | u64::from(command.0[11]) << 32;
-        let blocks = u64::from(command.0[12] & 0xffff) + 1;
+    if let Ok(command) = namespace.transfer_command(CommandId::new(1), 1, block, 0x1000, direction)
+    {
+        let dwords = command.as_dwords();
+        let starting_logical_block = u64::from(dwords[10]) | u64::from(dwords[11]) << 32;
+        let blocks = u64::from(dwords[12] & 0xffff) + 1;
         assert_eq!(blocks, u64::from(blocks_per_transfer));
         let logical_block_bytes = 4096 / u64::from(blocks_per_transfer);
         let namespace_blocks = namespace.capacity_bytes() / logical_block_bytes;
@@ -347,7 +355,8 @@ fn identify_controller_parse_is_total_and_reads_its_bytes() {
 #[kani::proof]
 fn capabilities_decode_is_total_and_reads_the_specified_bits() {
     let register: u64 = kani::any();
-    let capabilities = Capabilities(register);
+    let capabilities = Capabilities::new(register);
+    assert_eq!(capabilities.raw(), register);
 
     let depth = capabilities.maximum_queue_entries();
     assert!((1..=65_536).contains(&depth));
@@ -378,27 +387,29 @@ fn capabilities_decode_is_total_and_reads_the_specified_bits() {
 
 /// Falsification: replayable `falsifications/verification.controller_configuration_round_trips_the_page_size.patch`
 /// **The configuration word carries exactly the page size it was asked for.** For any byte count,
-/// `enabled_controller_configuration` answers exactly when the count is a power of two from 4 KiB
-/// to 128 MiB, and the answer's Memory Page Size field (bits 7:10) decodes back to that count,
-/// with the enable bit and the two entry sizes set and no other bit. Every page size a
-/// capabilities register names as its minimum or its maximum is one it accepts.
+/// `PageSize::new` accepts exactly when the count is a power of two from 4 KiB to 128 MiB, and
+/// `enabled_controller_configuration`'s Memory Page Size field (bits 7:10) decodes back to that
+/// count, with the enable bit and the two entry sizes set and no other bit. Every page size a
+/// capabilities register names as its minimum or its maximum is one `PageSize::new` accepts.
 #[kani::proof]
 fn controller_configuration_round_trips_the_page_size() {
     let page_size_bytes: u64 = kani::any();
     let nameable =
         page_size_bytes.is_power_of_two() && (4096..=1u64 << 27).contains(&page_size_bytes);
-    match enabled_controller_configuration(page_size_bytes) {
-        Some(configuration) => {
+    match PageSize::new(page_size_bytes) {
+        Ok(page_size) => {
             assert!(nameable);
+            assert_eq!(page_size.bytes(), page_size_bytes);
+            let configuration = enabled_controller_configuration(page_size);
             assert_eq!(1u64 << (12 + ((configuration >> 7) & 0xf)), page_size_bytes);
             assert_eq!(configuration & !(0xf << 7), 0x0046_0001);
         }
-        None => assert!(!nameable),
+        Err(_) => assert!(!nameable),
     }
 
-    let capabilities = Capabilities(kani::any());
-    assert!(enabled_controller_configuration(capabilities.minimum_page_size_bytes()).is_some());
-    assert!(enabled_controller_configuration(capabilities.maximum_page_size_bytes()).is_some());
+    let capabilities = Capabilities::new(kani::any());
+    assert!(PageSize::new(capabilities.minimum_page_size_bytes()).is_ok());
+    assert!(PageSize::new(capabilities.maximum_page_size_bytes()).is_ok());
 }
 
 /// Falsification: replayable `falsifications/verification.admin_queue_attributes_round_trip_the_two_sizes.patch`
@@ -453,7 +464,7 @@ fn completion_decode_is_total_and_rebuilds_dword_three() {
     let completion = Completion::from_dwords(dwords);
 
     assert!(completion.status < 1 << 15);
-    let rebuilt = u32::from(completion.command_id)
+    let rebuilt = u32::from(completion.command_id.get())
         | u32::from(completion.phase) << 16
         | u32::from(completion.status) << 17;
     assert_eq!(rebuilt, dwords[3]);
@@ -500,10 +511,11 @@ fn completion_status_parts_rebuild_the_status_field() {
 /// the second word and one beyond the set are both reached.
 #[kani::proof]
 fn no_command_identifier_releases_twice() {
-    let start = CommandIdentifierSet::<2> { words: kani::any() };
-    let command_id: u16 = kani::any();
+    let words: [u64; 2] = kani::any();
+    let start = CommandIdentifierSet::<2> { words };
+    let command_id = CommandId::new(kani::any());
 
-    let mut identifiers = start;
+    let mut identifiers = CommandIdentifierSet::<2> { words };
     match identifiers.release(command_id) {
         Ok(()) => {
             assert!(start.contains(command_id));
@@ -518,13 +530,13 @@ fn no_command_identifier_releases_twice() {
         }
     }
 
-    let mut identifiers = start;
+    let mut identifiers = CommandIdentifierSet::<2> { words };
     match identifiers.acquire() {
         Some(acquired) => {
             assert!(!start.contains(acquired));
             assert!(identifiers.contains(acquired));
             assert_eq!(identifiers.len(), start.len() + 1);
-            let other: u16 = kani::any();
+            let other = CommandId::new(kani::any());
             kani::assume(other != acquired);
             assert_eq!(identifiers.contains(other), start.contains(other));
         }
@@ -551,7 +563,7 @@ fn record_head_accepts_only_a_head_the_controller_can_have_reached() {
         tail,
         head,
     };
-    let before = queue;
+    let before = queue.duplicate();
     let reported: u16 = kani::any();
     let ring = u32::from(entries);
     let ahead = |slot: u16| (u32::from(slot) + ring - u32::from(head)) % ring;

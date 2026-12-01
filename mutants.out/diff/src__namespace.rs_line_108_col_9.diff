@@ -1,0 +1,29 @@
+--- src/namespace.rs
++++ replace Namespace::from_identify -> Result<Self, NamespaceError> with Ok(Default::default())
+@@ -100,25 +100,17 @@
+     /// - Every error of [`IdentifyNamespace::blocks_per_transfer`], for a unit the namespace
+     ///   cannot serve.
+     /// - [`NamespaceError::CapacityOverflow`] for a capacity too large for a `u64` byte count.
+     pub fn from_identify(
+         identify: &IdentifyNamespace,
+         unit_bytes: u64,
+         page_size: PageSize,
+     ) -> Result<Self, NamespaceError> {
+-        let blocks_per_transfer = identify.blocks_per_transfer(unit_bytes)?;
+-        let capacity_bytes = identify
+-            .size_in_logical_blocks
+-            .checked_mul(1 << identify.logical_block_size_shift)
+-            .ok_or(NamespaceError::CapacityOverflow {
+-                size_in_logical_blocks: identify.size_in_logical_blocks,
+-                logical_block_size_shift: identify.logical_block_size_shift,
+-            })?;
+-        Namespace::new(capacity_bytes, unit_bytes, blocks_per_transfer, page_size)
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The namespace's capacity in bytes, the word [`IdentifyNamespace::capacity_bytes`] uses for
+     /// the same quantity.
+     pub fn capacity_bytes(&self) -> u64 {
+         self.capacity_bytes
+     }
+ 

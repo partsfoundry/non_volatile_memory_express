@@ -9,7 +9,6 @@ Expected to fail: the harness's `assert!((block + 1) * 4096 <= namespace.capacit
 are the same escape seen from the harness's side.
 
 diff --git a/src/namespace.rs b/src/namespace.rs
-index 31dd96a..b9ecd14 100644
 --- a/src/namespace.rs
 +++ b/src/namespace.rs
 @@ -98,8 +98,7 @@ impl Namespace {

@@ -14,7 +14,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use non_volatile_memory_express::{
-    Direction, IdentifyError, Namespace, NamespaceError, parse_identify_namespace,
+    CommandId, Direction, IdentifyError, Namespace, NamespaceError, PageSize, TransferCommandError,
+    parse_identify_namespace,
 };
 
 /// The transfer unit this crate serves: one 4096-byte block.
@@ -89,24 +90,28 @@ fuzz_target!(|data: &[u8]| {
     } else {
         Direction::Read
     };
-    match Namespace::from_identify(&namespace, UNIT) {
+    let page_size = PageSize::new(UNIT).expect("4096 bytes is a page size");
+    match Namespace::from_identify(&namespace, UNIT, page_size) {
         Ok(device) => {
             assert!(capacity_fits, "a namespace whose capacity wraps a u64");
             assert_eq!(device.blocks_per_transfer(), per_transfer);
             let held = device.holds_whole_block(block);
             let command = device.transfer_command(
-                flags as u16,
+                CommandId::new(flags as u16),
                 (flags >> 16) as u32,
                 block,
                 address,
-                UNIT,
                 direction,
             );
-            if command.is_some() {
-                assert!(held, "a command for a block the namespace does not hold");
+            match command {
+                Ok(_) => assert!(held, "a command for a block the namespace does not hold"),
+                Err(TransferCommandError::BlockOutsideNamespace { block: refused, .. }) => {
+                    assert!(!held && refused == block, "refused a block it holds");
+                }
+                Err(_) => assert!(held, "a pointer refusal for a block it does not hold"),
             }
             if held && address & (UNIT - 1) == 0 {
-                assert!(command.is_some(), "a held, aligned block built no command");
+                assert!(command.is_ok(), "a held, aligned block built no command");
             }
         }
         Err(error) => assert!(
@@ -129,9 +134,10 @@ fuzz_target!(|data: &[u8]| {
                 assert_eq!(u64::from(count) << shift, unit, "a truncated count");
                 // The count reaches the command builders, which refuse a zero, and must not
                 // panic for any block or address.
-                if let Ok(device) = Namespace::from_identify(&namespace, unit) {
+                if let Ok(device) = Namespace::from_identify(&namespace, unit, page_size) {
                     assert_eq!(device.blocks_per_transfer(), count);
-                    let _ = device.transfer_command(1, 1, block, address, UNIT, direction);
+                    let command_id = CommandId::new(1);
+                    let _ = device.transfer_command(command_id, 1, block, address, direction);
                 }
             }
             Err(error) => assert!(!(whole && fits), "refused a unit it can serve: {error}"),

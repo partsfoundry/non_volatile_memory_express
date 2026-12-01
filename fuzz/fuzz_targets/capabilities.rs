@@ -11,7 +11,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use non_volatile_memory_express::{
-    Capabilities, Doorbell, doorbell, physical_region_page_pair, registers,
+    Capabilities, Doorbell, PageSize, physical_region_page_pair, registers,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -22,7 +22,8 @@ fuzz_target!(|data: &[u8]| {
     let queue_id = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
     let address = u64::from_le_bytes(bytes[10..18].try_into().unwrap());
     let length = u64::from_le_bytes(bytes[18..26].try_into().unwrap());
-    let capabilities = Capabilities(register);
+    let capabilities = Capabilities::new(register);
+    assert_eq!(capabilities.raw(), register);
 
     let entries = capabilities.maximum_queue_entries();
     assert!((1..=1 << 16).contains(&entries));
@@ -33,15 +34,16 @@ fuzz_target!(|data: &[u8]| {
     assert!(page.is_power_of_two() && (1 << 12..=1 << 27).contains(&page));
 
     let spacing = 4u64 << stride;
-    let submission = doorbell(queue_id, Doorbell::SubmissionTail, stride);
-    let completion = doorbell(queue_id, Doorbell::CompletionHead, stride);
+    let submission = capabilities.doorbell(queue_id, Doorbell::SubmissionTail);
+    let completion = capabilities.doorbell(queue_id, Doorbell::CompletionHead);
     assert_eq!(
         submission,
         registers::FIRST_DOORBELL_REGISTER + 2 * u64::from(queue_id) * spacing
     );
     assert_eq!(completion, submission + spacing);
 
-    let Some(pair) = physical_region_page_pair(address, length, page) else {
+    let page_size = PageSize::new(page).expect("every minimum a register names is a page size");
+    let Ok(pair) = physical_region_page_pair(address, length, page_size) else {
         return;
     };
     let offset = address & (page - 1);

@@ -6,7 +6,6 @@ the first reads stale entries as fresh.
 Expected to fail: the harness's `assert_eq!(queue.phase != phase, queue.head == 0)`.
 
 diff --git a/src/queues.rs b/src/queues.rs
-index 6413a4f..565d5b3 100644
 --- a/src/queues.rs
 +++ b/src/queues.rs
 @@ -220,7 +220,6 @@ impl CompletionQueue {

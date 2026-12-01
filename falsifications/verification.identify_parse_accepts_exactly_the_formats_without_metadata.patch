@@ -7,7 +7,6 @@ a buffer sized from its shift is too small.
 Expected to fail: the harness's `assert_eq!(parsed.is_ok(), metadata == 0 && (9..=12).contains(&shift))`.
 
 diff --git a/src/identify.rs b/src/identify.rs
-index cea634e..e3f7e25 100644
 --- a/src/identify.rs
 +++ b/src/identify.rs
 @@ -49,12 +49,6 @@ pub fn parse_identify_namespace(data: &[u8]) -> Result<IdentifyNamespace, Identi

@@ -1,0 +1,21 @@
+--- src/page_size.rs
++++ replace PageSize::bytes -> u64 with 1
+@@ -46,17 +46,17 @@
+             return Err(PageSizeError::OutOfRange { bytes });
+         }
+         Ok(PageSize { shift: shift as u8 })
+     }
+ 
+     /// The page size in bytes.
+     #[must_use]
+     pub const fn bytes(self) -> u64 {
+-        1 << self.shift
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The base-2 logarithm of the page size in bytes, from 12 to 27.
+     #[must_use]
+     pub const fn shift(self) -> u32 {
+         self.shift as u32
+     }
+ }

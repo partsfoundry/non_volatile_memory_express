@@ -1,0 +1,21 @@
+--- src/command_identifier_set.rs
++++ replace + with - in CommandIdentifierSet<WORDS>::acquire
+@@ -66,17 +66,17 @@
+     /// Acquire the lowest free identifier and mark it in flight. `None` when every identifier is in
+     /// flight, and the set is unchanged: the driver waits for a completion before it pushes more.
+     #[must_use = "an acquired identifier stays in flight until it is released"]
+     pub fn acquire(&mut self) -> Option<CommandId> {
+         for (index, word) in self.words.iter_mut().enumerate() {
+             if *word != u64::MAX {
+                 let bit = word.trailing_ones();
+                 *word |= 1 << bit;
+-                return Some(CommandId::new((index * 64) as u16 + bit as u16));
++                return Some(CommandId::new((index * 64) as u16 - /* ~ changed by cargo-mutants ~ */ bit as u16));
+             }
+         }
+         None
+     }
+ 
+     /// Release `command_id`, from an owned completion, so it can be acquired again.
+     ///
+     /// # Errors

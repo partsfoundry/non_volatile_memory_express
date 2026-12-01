@@ -1,0 +1,21 @@
+--- src/namespace.rs
++++ delete ! in Namespace::transfer_command
+@@ -171,17 +171,17 @@
+     pub fn transfer_command(
+         &self,
+         command_id: CommandId,
+         namespace_id: u32,
+         block: u64,
+         data_physical_address: u64,
+         direction: Direction,
+     ) -> Result<Command, TransferCommandError> {
+-        if !self.holds_whole_block(block) {
++        if  /* ~ changed by cargo-mutants ~ */self.holds_whole_block(block) {
+             return Err(TransferCommandError::BlockOutsideNamespace {
+                 block,
+                 unit_bytes: self.unit_bytes,
+                 capacity_bytes: self.capacity_bytes,
+             });
+         }
+         // `holds_whole_block` bounds `(block + 1) * unit_bytes` by the capacity, and `unit_bytes`
+         // is a whole multiple of `blocks_per_transfer`, so this product is at most the capacity

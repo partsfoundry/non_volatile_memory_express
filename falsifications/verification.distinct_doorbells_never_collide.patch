@@ -1,20 +1,20 @@
 Falsifies `non_volatile_memory_express::verification::distinct_doorbells_never_collide`.
 
-The defect: `doorbell` drops the factor of two in `index = 2 * queue_id + role`, so queue `q`'s
+The defect: `Capabilities::doorbell` drops the factor of two in `index = 2 * queue_id + role`, so queue `q`'s
 completion-head doorbell and queue `q + 1`'s submission-tail doorbell are the same register. A
 head write then lands on a tail.
 
-Expected to fail: the harness's `assert!(doorbell(first_queue_id, first_role, doorbell_stride_exponent) != doorbell(second_queue_id, second_role, doorbell_stride_exponent))`.
+Expected to fail: the harness's `assert!(capabilities.doorbell(first_queue_id, first_role) != capabilities.doorbell(second_queue_id, second_role))`.
 
-diff --git a/src/doorbell.rs b/src/doorbell.rs
---- a/src/doorbell.rs
-+++ b/src/doorbell.rs
-@@ -35,7 +35,7 @@
- /// assert_eq!(doorbell(1, Doorbell::CompletionHead, 0), 0x100c);
- /// ```
- pub fn doorbell(queue_id: u16, role: Doorbell, doorbell_stride_exponent: u32) -> u64 {
--    let index = 2 * queue_id as u64
-+    let index = queue_id as u64
-         + match role {
-             Doorbell::SubmissionTail => 0,
-             Doorbell::CompletionHead => 1,
+diff --git a/src/capabilities.rs b/src/capabilities.rs
+--- a/src/capabilities.rs
++++ b/src/capabilities.rs
+@@ -72,7 +72,7 @@ impl Capabilities {
+     #[doc(alias = "SQyTDBL")]
+     #[doc(alias = "CQyHDBL")]
+     pub fn doorbell(&self, queue_id: u16, role: Doorbell) -> u64 {
+-        let index = 2 * u64::from(queue_id)
++        let index = u64::from(queue_id)
+             + match role {
+                 Doorbell::SubmissionTail => 0,
+                 Doorbell::CompletionHead => 1,

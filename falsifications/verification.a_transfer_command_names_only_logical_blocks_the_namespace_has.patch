@@ -8,15 +8,14 @@ then names a logical block eight times too far along, while the byte bound still
 Expected to fail: the harness's `assert!(starting_logical_block + blocks <= namespace_blocks)`.
 
 diff --git a/src/namespace.rs b/src/namespace.rs
-index 31dd96a..e4f2a0d 100644
 --- a/src/namespace.rs
 +++ b/src/namespace.rs
-@@ -127,7 +127,7 @@ impl Namespace {
-         if !self.holds_whole_block(block) {
-             return None;
-         }
--        let starting_logical_block = block.checked_mul(u64::from(self.blocks_per_transfer))?;
-+        let starting_logical_block = block.checked_mul(self.unit_bytes / 512)?;
+@@ -186,7 +186,7 @@ impl Namespace {
+         // `holds_whole_block` bounds `(block + 1) * unit_bytes` by the capacity, and `unit_bytes`
+         // is a whole multiple of `blocks_per_transfer`, so this product is at most the capacity
+         // too and cannot wrap.
+-        let starting_logical_block = block * u64::from(self.blocks_per_transfer);
++        let starting_logical_block = block * (self.unit_bytes / 512);
          let pages =
-             physical_region_page_pair(data_physical_address, self.unit_bytes, page_size_bytes)?;
-         let blocks = self.blocks_per_transfer;
+             physical_region_page_pair(data_physical_address, self.unit_bytes, self.memory_page)
+                 .map_err(TransferCommandError::PhysicalRegionPage)?;
