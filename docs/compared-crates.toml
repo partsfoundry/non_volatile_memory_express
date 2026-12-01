@@ -1,0 +1,30 @@
+# The drivers the README's "How it differs from" section makes claims about, each at the version
+# or source revision the claims were read from and the date (UTC) it was read. The template's
+# check holds this file and the section together, and its weekly run opens an issue when one of
+# them releases a newer version or its source changes.
+
+[[crate]]
+name = "nvme-driver"
+version = "0.8.2"
+read = 2026-12-01
+
+# Linux and SPDK are large repositories, read at release tags.
+[[project]]
+name = "Linux"
+repository = "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git"
+revision = "v7.3"
+read = 2026-12-01
+
+[[project]]
+name = "SPDK"
+repository = "https://github.com/spdk/spdk.git"
+revision = "v26.09"
+read = 2026-12-01
+
+# Redox does not tag its drivers; nvmed is read at a commit of the repository that holds it.
+[[project]]
+name = "nvmed"
+repository = "https://gitlab.redox-os.org/redox-os/base.git"
+revision = "3f3e9c80aca712f5abf5c4c1a905d826fed236fc"
+path = "drivers/storage/nvmed"
+read = 2026-12-01

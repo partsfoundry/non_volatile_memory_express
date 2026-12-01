@@ -244,11 +244,12 @@ read.
 
 ## How it differs from Linux and the Rust drivers
 
-The Linux driver (`drivers/nvme/host`) owns the whole data path: a tag set per queue, PRP lists and
+The Linux driver (`drivers/nvme/host`, read at v7.3) owns the whole data path: a tag set per queue, PRP lists and
 scatter-gather lists, many queue pairs, interrupts, reset, timeouts, shutdown and the admin command
-set. The polled user-space driver of the Storage Performance Development Kit (SPDK) does the same
-outside the kernel. Rust driver crates such as `nvme-driver` own their direct memory access and
-issue the commands themselves, and Redox `nvmed` is a driver service of its own. This crate is none
+set. The polled user-space driver of the Storage Performance Development Kit (SPDK), read at version 26.09, does
+the same outside the kernel. Rust driver crates such as `nvme-driver` 0.8.2 own their direct memory
+access and issue the commands themselves, and Redox `nvmed` (read at commit `3f3e9c80aca7` of the
+Redox base repository) is a driver service of its own. This crate is none
 of those. It builds one command at a time and walks one ring pair, as pure logic with no I/O, no
 allocator, no `unsafe` and no dependency, so it compiles for any target and the model checker
 reaches all of it. It checks what the controller hands back instead of trusting it: a submission
@@ -261,6 +262,10 @@ identifier yourself, on push and on its completion. A PRP list reaches as far as
 since the crate does not chain list pages. The crate gives the shutdown values
 (`controller_configuration_with_shutdown_notification` and the two `CONTROLLER_STATUS_SHUTDOWN_*` bits), and the
 driver writes the one and waits for the other before it removes power.
+
+Each claim above describes the version it names. [`docs/compared-crates.toml`](docs/compared-crates.toml)
+records the date of each reading; a weekly check opens an issue when one of these drivers releases a
+newer version or its source changes.
 
 ## Minimum Rust version
 
