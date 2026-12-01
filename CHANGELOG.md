@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.6
 
 - Breaking: `parse_identify_namespace` and `parse_identify_controller` return
   `Result<_, IdentifyError>`, and `IdentifyNamespace::blocks_per_transfer`, `Namespace::new` and
