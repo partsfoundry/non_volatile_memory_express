@@ -37,7 +37,7 @@ pub use configuration::{
 };
 pub use doorbell::{Doorbell, doorbell};
 pub use identify::{
-    IdentifyController, IdentifyNamespace, logical_block_size_shift, metadata_size_bytes,
+    IdentifyController, IdentifyError, IdentifyNamespace, NamespaceError,
     parse_identify_controller, parse_identify_namespace,
 };
 pub use namespace::{Direction, Namespace};

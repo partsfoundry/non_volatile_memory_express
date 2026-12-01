@@ -642,8 +642,8 @@ mod linux {
                 identify_physical_address,
             ))
         })?;
-        let controller =
-            parse_identify_controller(&identify.bytes()).ok_or("Identify Controller")?;
+        let controller = parse_identify_controller(&identify.bytes())
+            .map_err(|error| format!("Identify Controller: {error}"))?;
         let _ = writeln!(
             out,
             "qemu_driver: namespace identifiers up to {}, transfers up to {} bytes",
@@ -658,9 +658,10 @@ mod linux {
                 identify_physical_address,
             ))
         })?;
-        let identified = parse_identify_namespace(&identify.bytes()).ok_or("Identify namespace")?;
-        let namespace =
-            Namespace::from_identify(&identified, TRANSFER_BYTES).ok_or("the namespace")?;
+        let identified = parse_identify_namespace(&identify.bytes())
+            .map_err(|error| format!("Identify namespace: {error}"))?;
+        let namespace = Namespace::from_identify(&identified, TRANSFER_BYTES)
+            .map_err(|error| format!("the namespace: {error}"))?;
         let _ = writeln!(
             out,
             "qemu_driver: namespace {NAMESPACE_ID}, {} blocks of {} bytes",

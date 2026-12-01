@@ -1,7 +1,7 @@
 //! **The bounds check and transfer builder** for one namespace.
 
 use crate::command::Command;
-use crate::identify::IdentifyNamespace;
+use crate::identify::{IdentifyNamespace, NamespaceError};
 use crate::physical_region_page::physical_region_page_pair;
 
 /// **Which way a transfer moves data**: from the device into host memory, or from host memory to
@@ -48,30 +48,56 @@ pub struct Namespace {
 impl Namespace {
     /// A namespace of `capacity_bytes`, served in transfer units of `unit_bytes`, each covering
     /// `blocks_per_transfer` logical blocks, for a caller that has no Identify parse to hand.
-    /// `None` when either count is zero, or when `unit_bytes` is not a whole multiple of
-    /// `blocks_per_transfer`, since such a unit names no logical block size.
-    pub fn new(capacity_bytes: u64, unit_bytes: u64, blocks_per_transfer: u16) -> Option<Self> {
-        if unit_bytes == 0
-            || blocks_per_transfer == 0
-            || unit_bytes % u64::from(blocks_per_transfer) != 0
-        {
-            return None;
+    ///
+    /// # Errors
+    ///
+    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_bytes` is 0.
+    /// - [`NamespaceError::ZeroBlocksPerTransfer`] when `blocks_per_transfer` is 0.
+    /// - [`NamespaceError::UnitNotDivisible`] when `unit_bytes` is not a whole multiple of
+    ///   `blocks_per_transfer`, since such a unit names no logical block size.
+    pub fn new(
+        capacity_bytes: u64,
+        unit_bytes: u64,
+        blocks_per_transfer: u16,
+    ) -> Result<Self, NamespaceError> {
+        if unit_bytes == 0 {
+            return Err(NamespaceError::ZeroUnitBytes);
         }
-        Some(Namespace {
+        if blocks_per_transfer == 0 {
+            return Err(NamespaceError::ZeroBlocksPerTransfer);
+        }
+        if unit_bytes % u64::from(blocks_per_transfer) != 0 {
+            return Err(NamespaceError::UnitNotDivisible {
+                unit_bytes,
+                blocks_per_transfer,
+            });
+        }
+        Ok(Namespace {
             capacity_bytes,
             unit_bytes,
             blocks_per_transfer,
         })
     }
 
-    /// The namespace Identify describes, served in transfer units of `unit_bytes`. `None` for a
-    /// unit the namespace cannot serve ([`IdentifyNamespace::blocks_per_transfer`] refuses it) and
-    /// for a capacity too large for a `u64` byte count.
-    pub fn from_identify(identify: &IdentifyNamespace, unit_bytes: u64) -> Option<Self> {
+    /// The namespace Identify describes, served in transfer units of `unit_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// - Every error of [`IdentifyNamespace::blocks_per_transfer`], for a unit the namespace
+    ///   cannot serve.
+    /// - [`NamespaceError::CapacityOverflow`] for a capacity too large for a `u64` byte count.
+    pub fn from_identify(
+        identify: &IdentifyNamespace,
+        unit_bytes: u64,
+    ) -> Result<Self, NamespaceError> {
         let blocks_per_transfer = identify.blocks_per_transfer(unit_bytes)?;
         let capacity_bytes = identify
             .size_in_logical_blocks
-            .checked_mul(1 << identify.logical_block_size_shift)?;
+            .checked_mul(1 << identify.logical_block_size_shift)
+            .ok_or(NamespaceError::CapacityOverflow {
+                size_in_logical_blocks: identify.size_in_logical_blocks,
+                logical_block_size_shift: identify.logical_block_size_shift,
+            })?;
         Namespace::new(capacity_bytes, unit_bytes, blocks_per_transfer)
     }
 
@@ -203,9 +229,21 @@ mod tests {
     /// three facts it accepts.
     #[test]
     fn new_refuses_a_unit_that_names_no_logical_block_size() {
-        assert!(Namespace::new(8 << 20, 0, 8).is_none());
-        assert!(Namespace::new(8 << 20, 4096, 0).is_none());
-        assert!(Namespace::new(8 << 20, 4096, 3).is_none());
+        assert_eq!(
+            Namespace::new(8 << 20, 0, 8),
+            Err(NamespaceError::ZeroUnitBytes)
+        );
+        assert_eq!(
+            Namespace::new(8 << 20, 4096, 0),
+            Err(NamespaceError::ZeroBlocksPerTransfer)
+        );
+        assert_eq!(
+            Namespace::new(8 << 20, 4096, 3),
+            Err(NamespaceError::UnitNotDivisible {
+                unit_bytes: 4096,
+                blocks_per_transfer: 3
+            })
+        );
         let namespace = Namespace::new(8 << 20, 4096, 8).unwrap();
         assert_eq!(namespace.capacity_bytes(), 8 << 20);
         assert_eq!(namespace.unit_bytes(), 4096);
@@ -224,11 +262,23 @@ mod tests {
         assert_eq!(namespace.capacity_bytes(), 0x4000 * 512);
         assert_eq!(namespace.unit_bytes(), 4096);
         assert_eq!(namespace.blocks_per_transfer(), 8);
-        assert!(Namespace::from_identify(&identify, 1000).is_none());
+        assert_eq!(
+            Namespace::from_identify(&identify, 1000),
+            Err(NamespaceError::UnitNotWholeLogicalBlocks {
+                unit_bytes: 1000,
+                logical_block_bytes: 512
+            })
+        );
 
         structure[0..8].copy_from_slice(&(u64::MAX >> 8).to_le_bytes()); // past u64 in bytes
         let identify = parse_identify_namespace(&structure).unwrap();
-        assert!(Namespace::from_identify(&identify, 4096).is_none());
+        assert_eq!(
+            Namespace::from_identify(&identify, 4096),
+            Err(NamespaceError::CapacityOverflow {
+                size_in_logical_blocks: u64::MAX >> 8,
+                logical_block_size_shift: 9
+            })
+        );
         structure[0..8].copy_from_slice(&(u64::MAX >> 9).to_le_bytes()); // exactly fits
         let identify = parse_identify_namespace(&structure).unwrap();
         assert_eq!(

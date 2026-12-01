@@ -5,6 +5,13 @@ sentence beside it.
 
 ## Unreleased
 
+- Breaking: `parse_identify_namespace` and `parse_identify_controller` return
+  `Result<_, IdentifyError>`, and `IdentifyNamespace::blocks_per_transfer`, `Namespace::new` and
+  `Namespace::from_identify` return `Result<_, NamespaceError>`, in place of `Option`. Each
+  variant names one cause and carries the values it refused, so a caller can tell a short
+  structure from an unsupported format, and a zero unit from one too large to count.
+- Breaking: `logical_block_size_shift` and `metadata_size_bytes` are removed. They existed only to
+  recover what the parse refused, and `IdentifyError` now carries it.
 - New: `Command::delete_io_submission_queue` and `Command::delete_io_completion_queue`, with their
   opcodes, so a driver can tear down an I/O queue pair and create it again in fresh memory. A
   successful submission queue deletion completes every command still in that queue (section 5.6).

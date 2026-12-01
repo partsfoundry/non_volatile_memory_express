@@ -147,7 +147,8 @@ module:
   `ImpossibleHeadError` with the ring unchanged, and no reported head panics the driver.
 - `blocks_per_transfer_never_truncates_the_count`: for any transfer unit and any accepted LBA
   shift, `IdentifyNamespace::blocks_per_transfer` returns a count of at least 1 that covers exactly
-  the unit, or `None`. A unit of 65536 logical blocks or more never wraps to a count of 0.
+  the unit, or a `NamespaceError`. A unit of 65536 logical blocks or more never wraps to a count of
+  0.
 
 Each harness has a falsification record at `falsifications/<module.path>.<harness>.patch`.
 Apply one with `patch -p1 < falsifications/<module.path>.<harness>.patch` from the crate root,
@@ -222,8 +223,8 @@ specification sets (section 7.6.1). The offsets are in the `registers` module.
 - `parse_identify_namespace` refuses LBA formats outside 512 bytes to 4 KiB per block, any
   format index past `NLBAF`, and any format with metadata, at the end of each block or in a
   separate buffer. The read and write
-  builders carry no Metadata Pointer. `logical_block_size_shift` and
-  `metadata_size_bytes` report what it refused.
+  builders carry no Metadata Pointer. Each refusal is an `IdentifyError` variant that carries what
+  it refused: the structure's length, the format index, the block size or the metadata size.
 - Not proven: the meaning of a status code within its code type, and anything in time, which
   belongs to the caller. The proofs place each part of the status field at its bits, and the crate
   names only the generic code type and two of its codes.
