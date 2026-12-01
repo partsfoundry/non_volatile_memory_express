@@ -7,7 +7,7 @@ use crate::physical_region_page::physical_region_page_pair;
 /// **Which way a transfer moves data**: from the device into host memory, or from host memory to
 /// the device. [`Namespace::transfer_command`] takes one so that a call site says which command it
 /// builds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
     /// Device to host: the NVM Read command ([`Command::read`]).
     Read,
@@ -37,7 +37,7 @@ pub enum Direction {
 /// assert_eq!(command.0[0] & 0xff, NON_VOLATILE_MEMORY_READ as u32);
 /// assert!(namespace.transfer_command(7, 1, 2048, 0x4001_5000, 4096, Direction::Read).is_none());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Namespace {
     capacity_bytes: u64,

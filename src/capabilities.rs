@@ -1,13 +1,30 @@
-//! **The decoded Controller Capabilities register**: the fields of `CAP` a driver acts on.
+//! **The decoded Controller Capabilities register**: the fields of `CAP` that queue setup and
+//! bring-up read.
 
-/// The decoded fields of `CAP` this driver acts on. A newtype over the raw register value so the
-/// bit positions live in exactly one place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The Controller Capabilities register (`CAP`, section 3.1.1), with a method for each field that
+/// queue setup and bring-up read. A newtype over the raw 64-bit value, read from offset 0 of Base
+/// Address Register 0 (BAR0), so the bit positions live in exactly one place.
+///
+/// # Examples
+///
+/// ```
+/// use non_volatile_memory_express::Capabilities;
+///
+/// // A controller that allows 2048-entry queues, 4-byte doorbell spacing, a 7.5-second ready
+/// // timeout and memory pages of 4 KiB to 64 KiB.
+/// let capabilities = Capabilities(0x0040_0000_0f00_07ff);
+/// assert_eq!(capabilities.maximum_queue_entries(), 2048);
+/// assert_eq!(capabilities.doorbell_stride_exponent(), 0);
+/// assert_eq!(capabilities.timeout_in_500_millisecond_units(), 15);
+/// assert_eq!(capabilities.minimum_page_size_bytes(), 4096);
+/// assert_eq!(capabilities.maximum_page_size_bytes(), 65536);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Capabilities(pub u64);
 
 impl Capabilities {
     /// Maximum Queue Entries Supported (`CAP.MQES`), converted from the register's 0-based field
-    /// to a count. Every queue this driver creates must be no deeper than this.
+    /// to a count. A caller creates no queue deeper than this.
     #[doc(alias = "CAP.MQES")]
     #[doc(alias = "MQES")]
     pub fn maximum_queue_entries(self) -> u32 {

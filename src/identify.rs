@@ -1,14 +1,14 @@
 //! **Identify parsing**: the facts a block driver needs from the controller's answers about a
 //! namespace and about itself, read defensively.
 
-/// The two facts the driver needs from the 4096-byte Identify namespace structure (section 5.15.2,
+/// The two facts a block driver needs from the 4096-byte Identify namespace structure (section 5.15.2,
 /// figure 245): the namespace size in logical blocks (Namespace Size (`NSZE`), bytes 0..8) and the
 /// data shift of the logical block address (LBA) format in use (Formatted LBA Size (`FLBAS`) names
 /// one of up to 64 formats; each format's LBA Data Size (`LBADS`) is `1 << shift` bytes per block).
 /// `None` if the structure is shorter than the fields it must carry, selects a format past the
-/// ones it lists, describes a block size outside what a driver of 4096-byte blocks can serve
-/// (`LBADS` below 9 is the specification's "unsupported" marker; above 12 a block would outgrow
-/// the transfer buffer), or selects a format with metadata.
+/// ones it lists, describes a block size outside the 512 bytes to 4 KiB the crate supports
+/// (`LBADS` below 9 is the specification's "unsupported" marker, and the crate does not support
+/// blocks larger than 4 KiB), or selects a format with metadata.
 ///
 /// The crate does not support metadata, so a format whose Metadata Size (`MS`) is not 0 is refused
 /// whichever way `FLBAS` bit 4 says it travels. With the bit set, each block on the wire is its data
@@ -16,6 +16,28 @@
 /// clear, the controller moves the metadata through the command's Metadata Pointer, which
 /// [`crate::Command::read`] and [`crate::Command::write`] leave at 0. [`metadata_size_bytes`]
 /// reports the size a refusal saw.
+///
+/// # Examples
+///
+/// ```
+/// use non_volatile_memory_express::parse_identify_namespace;
+///
+/// // The structure Identify wrote for a namespace of 2^20 blocks, formatted with format 1 of two:
+/// // format 0 has 512-byte blocks and format 1 has 4096-byte blocks, neither with metadata.
+/// let mut structure = [0u8; 4096];
+/// structure[0..8].copy_from_slice(&(1u64 << 20).to_le_bytes()); // NSZE
+/// structure[25] = 1; // NLBAF: two formats, counted from 0
+/// structure[26] = 1; // FLBAS: format 1 is in use
+/// structure[130] = 9; // format 0: 2^9-byte blocks
+/// structure[134] = 12; // format 1: 2^12-byte blocks
+/// let namespace = parse_identify_namespace(&structure).unwrap();
+/// assert_eq!(namespace.size_in_logical_blocks, 1 << 20);
+/// assert_eq!(namespace.logical_block_size_shift, 12);
+/// assert_eq!(namespace.capacity_bytes(), 4 << 30);
+///
+/// // A structure cut short of the format table is refused.
+/// assert!(parse_identify_namespace(&structure[..200]).is_none());
+/// ```
 pub fn parse_identify_namespace(data: &[u8]) -> Option<IdentifyNamespace> {
     let format = selected_format(data)?;
     let namespace_size = u64::from_le_bytes(data[0..8].try_into().ok()?);
@@ -34,9 +56,8 @@ pub fn parse_identify_namespace(data: &[u8]) -> Option<IdentifyNamespace> {
 /// it. `None` when the structure is too short to carry the format table or selects a format past
 /// the ones it lists, since then no entry describes the format in use.
 ///
-/// It exists so a refusal can say what it refused. A drive must be formatted so that
-/// `blocks_per_transfer` falls in `1..=8`, and a namespace this driver declines has to print its
-/// LBA size rather than arrive as a server that never started and a test that reads "skipped".
+/// It exists so a refusal can say what it refused: a caller that meets a namespace the parse
+/// declines can report the block size it was formatted with.
 pub fn logical_block_size_shift(data: &[u8]) -> Option<u8> {
     Some(selected_format(data)?.data_shift)
 }
@@ -47,7 +68,7 @@ pub fn logical_block_size_shift(data: &[u8]) -> Option<u8> {
 /// unless it is 0. `None` when [`logical_block_size_shift`] is.
 ///
 /// It exists for the reason [`logical_block_size_shift`] does: a namespace refused for its metadata
-/// says so, rather than reporting a data size the driver would otherwise accept.
+/// says so, rather than reporting a data size the parse would otherwise accept.
 ///
 /// # Examples
 ///
@@ -109,7 +130,7 @@ struct LogicalBlockFormat {
 /// more of the structure, so code outside the crate gets one only from the parse. A driver holds
 /// `Option<IdentifyNamespace>` for the time before Identify has answered, so no value of this type
 /// stands for a namespace nobody has read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct IdentifyNamespace {
     /// The namespace's size in logical blocks, the Namespace Size (`NSZE`).
@@ -130,9 +151,9 @@ impl IdentifyNamespace {
         self.size_in_logical_blocks << self.logical_block_size_shift
     }
     /// How many logical blocks one `unit_bytes`-byte transfer covers, always at least 1. `None` if
-    /// `unit_bytes` is zero, is not a whole number of logical blocks (a namespace this driver
-    /// cannot serve 4096-byte blocks on; `parse_identify_namespace`'s shift bounds make it
-    /// impossible for a unit of 4096 bytes), or covers more than the 65535 logical blocks a `u16`
+    /// `unit_bytes` is zero, is not a whole number of logical blocks (the bounds of
+    /// [`parse_identify_namespace`] make that impossible for a unit that is a multiple of 4096
+    /// bytes), or covers more than the 65535 logical blocks a `u16`
     /// count holds (a unit of 65536 blocks or more, which would otherwise wrap to a count of 0 that
     /// [`crate::Command::read`] and [`crate::Command::write`] refuse).
     ///
@@ -184,7 +205,7 @@ pub fn parse_identify_controller(data: &[u8]) -> Option<IdentifyController> {
 
 /// See [`parse_identify_controller`]. The struct is `#[non_exhaustive]`: a later release may read
 /// more of the structure, so code outside the crate gets one only from the parse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct IdentifyController {
     /// The Maximum Data Transfer Size (`MDTS`) as the controller wrote it: a transfer may span at

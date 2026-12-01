@@ -8,6 +8,20 @@ sentence beside it.
 - New: `Command::delete_io_submission_queue` and `Command::delete_io_completion_queue`, with their
   opcodes, so a driver can tear down an I/O queue pair and create it again in fresh memory. A
   successful submission queue deletion completes every command still in that queue (section 5.6).
+- New: `Command::set_number_of_queues`, with `ADMIN_SET_FEATURES` and
+  `FEATURE_IDENTIFIER_NUMBER_OF_QUEUES`, so a driver can ask for its I/O queues before it creates
+  them.
+- New: `Command::to_le_bytes` and `Completion::from_le_bytes`, the entries' bytes in wire order on
+  any host. The page list builder states the byte order the controller reads.
+- New: `CompletionQueue::pop_if_owned`, which pops only an entry the driver owns, so a stale entry
+  cannot cost a caller its place in the phase.
+- `push`, `pop`, `acquire`, every `Command` builder and the decoders carry `#[must_use]`, and the
+  value types and the two errors derive `Hash`. The crate forbids `unsafe` code.
+- `record_head` and `release` document their errors under `# Errors`, and `Command::read` and
+  `write` their panic under `# Panics`. `Capabilities`, the `Command` builders,
+  `Completion::from_dwords` and `parse_identify_namespace` carry examples.
+- The package includes `docs/`, which the README names, and the manifest names the
+  documentation's address.
 
 ## 0.1.0-pre.5
 

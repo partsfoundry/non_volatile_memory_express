@@ -5,7 +5,7 @@
 /// them. `second_entry` is zero when one page holds the whole transfer.
 #[doc(alias = "PRP")]
 #[doc(alias = "physical region page")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PhysicalRegionPagePair {
     /// PRP1: the transfer's first byte, which may carry an offset into its page.
     pub first_entry: u64,
@@ -86,6 +86,10 @@ pub fn physical_region_page_pair(
 /// and PRP2 as `list_physical_address`, and the function writes the transfer's later pages, one
 /// page-aligned entry each in order, into the start of `list`, the memory the caller has mapped at
 /// `list_physical_address`. The caller keeps that memory unchanged until the command completes.
+///
+/// Each entry is a host `u64`, and the controller reads the list as little-endian 64-bit entries.
+/// On a little-endian host `list` is the list's bytes as they are; a caller on a big-endian host
+/// writes each entry's `to_le_bytes` to the list memory instead.
 ///
 /// `None`, with `list` unchanged, for an empty transfer, a list address that is not 8-byte
 /// aligned, a list longer than `list` holds, a list that would cross from its page into the

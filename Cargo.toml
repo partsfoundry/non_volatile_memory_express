@@ -6,6 +6,7 @@ rust-version = "1.85"
 description = "NVMe queue mechanics as pure logic: command building, ring arithmetic, doorbells, PRP pairs and identify parsing, proven with Kani"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/non_volatile_memory_express"
+documentation = "https://docs.rs/non_volatile_memory_express"
 readme = "README.md"
 keywords = ["no-std", "nvme", "storage", "kani", "driver"]
 categories = ["no-std", "embedded", "hardware-support"]
@@ -20,6 +21,7 @@ include = [
     "/src/**",
     "/falsifications/**",
     "/examples/**",
+    "/docs/**",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE-*",

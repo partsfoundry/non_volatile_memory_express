@@ -4,7 +4,7 @@ use crate::registers;
 
 /// A queue's role, which picks its doorbell: submission tails are even doorbells, completion
 /// heads odd (sections 3.1.24 and 3.1.25).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Doorbell {
     /// The submission queue's tail doorbell: even index.
     SubmissionTail,
@@ -30,7 +30,7 @@ pub enum Doorbell {
 /// let capabilities = Capabilities(0);
 /// assert_eq!(capabilities.doorbell_stride_exponent(), 0);
 ///
-/// // Admin queue (queue_id 0), then the one I/O queue pair this driver creates.
+/// // Admin queue (queue_id 0), then a first I/O queue pair.
 /// assert_eq!(doorbell(0, Doorbell::SubmissionTail, 0), 0x1000);
 /// assert_eq!(doorbell(0, Doorbell::CompletionHead, 0), 0x1004);
 /// assert_eq!(doorbell(1, Doorbell::SubmissionTail, 0), 0x1008);
