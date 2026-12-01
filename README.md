@@ -246,7 +246,7 @@ read.
 
 The Linux driver (`drivers/nvme/host`, read at v7.3) owns the whole data path: a tag set per queue, PRP lists and
 scatter-gather lists, many queue pairs, interrupts, reset, timeouts, shutdown and the admin command
-set. The polled user-space driver of the Storage Performance Development Kit (SPDK, read at v26.09) does
+set. The polled user-space driver of the Storage Performance Development Kit (SPDK), read at version 26.09, does
 the same outside the kernel. Rust driver crates such as `nvme-driver` 0.8.2 own their direct memory
 access and issue the commands themselves, and Redox `nvmed` (read at commit `3f3e9c80aca7` of the
 Redox base repository) is a driver service of its own. This crate is none
