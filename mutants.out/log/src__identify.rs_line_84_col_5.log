@@ -1,0 +1,77 @@
+
+*** src/identify.rs:84:5: replace selected_format -> Result<LogicalBlockFormat, IdentifyError> with Ok(Default::default())
+
+*** mutation diff:
+--- src/identify.rs
++++ replace selected_format -> Result<LogicalBlockFormat, IdentifyError> with Ok(Default::default())
+@@ -76,38 +76,17 @@
+ ///
+ /// The index is `FLBAS` bits 3:0, Format Index Lower (`FIDXL`), with bits 6:5, Format Index Upper
+ /// (`FIDXU`), above them (NVM Command Set Specification 1.1, figure 114). The specification tells
+ /// a host to ignore `FIDXU` when the namespace supports 16 formats or fewer in total: `NLBAF` + 1
+ /// plus Number of Unique Attribute LBA Formats (`NULBAF`, byte 82, 1-based), as section 5.5 adds
+ /// them. An index past `NLBAF` is refused even when `NULBAF` covers it, because figure 176
+ /// associates the table in this structure with the formats `NLBAF` counts only.
+ fn selected_format(data: &[u8]) -> Result<LogicalBlockFormat, IdentifyError> {
+-    if data.len() < IDENTIFY_NAMESPACE_BYTES_READ {
+-        return Err(IdentifyError::Truncated {
+-            length_bytes: data.len(),
+-            needed_bytes: IDENTIFY_NAMESPACE_BYTES_READ,
+-        });
+-    }
+-    let (flbas, last_index) = (data[26], data[25]);
+-    let total_formats = u16::from(last_index) + 1 + u16::from(data[82]);
+-    let upper = if total_formats > 16 {
+-        (flbas >> 5) & 0b11
+-    } else {
+-        0
+-    };
+-    let index = flbas & 0xf | upper << 4;
+-    if index > last_index {
+-        return Err(IdentifyError::FormatIndexOutOfRange { index, last_index });
+-    }
+-    let entry = 128 + 4 * usize::from(index);
+-    Ok(LogicalBlockFormat {
+-        metadata_bytes: u16::from_le_bytes([data[entry], data[entry + 1]]),
+-        data_shift: data[entry + 2],
+-    })
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// One LBA format entry, as [`selected_format`] reads it.
+ struct LogicalBlockFormat {
+     metadata_bytes: u16,
+     data_shift: u8,
+ }
+ 
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=non_volatile_memory_express@0.1.0-pre.5
+       Dirty non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp): the file `src/identify.rs` has changed (1796155550.537637608s, 1s after last build at 1796155549.906631284s)
+   Compiling non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `LogicalBlockFormat: Default` is not satisfied
+  --> src/identify.rs:84:8
+   |
+84 |     Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+   |        ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `LogicalBlockFormat`
+   |
+help: consider annotating `LogicalBlockFormat` with `#[derive(Default)]`
+   |
+88 + #[derive(Default)]
+89 | struct LogicalBlockFormat {
+   |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `non_volatile_memory_express` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `non_volatile_memory_express` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-0FLcRB.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

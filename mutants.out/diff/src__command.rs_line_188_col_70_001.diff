@@ -1,0 +1,21 @@
+--- src/command.rs
++++ replace - with / in Command::create_io_completion_queue
+@@ -180,17 +180,17 @@
+         let mut command = Self::new(
+             ADMIN_CREATE_IO_COMPLETION_QUEUE,
+             command_id,
+             0,
+             queue_physical_address,
+             0,
+         );
+         assert!(entries >= 2, "an I/O queue holds at least two entries");
+-        command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
++        command.0[10] = u32::from(queue_id.get()) | ((entries as u32 / /* ~ changed by cargo-mutants ~ */ 1) << 16);
+         command.0[11] = 1; // PC only; IEN=0
+         command
+     }
+ 
+     /// Create I/O Submission Queue (admin): queue `queue_id`, `entries` deep, physically contiguous at
+     /// `queue_physical_address`, completing into completion queue `completion_queue_id` (which must already exist,
+     /// so the pair is created completion queue first).
+     ///

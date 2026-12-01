@@ -8,8 +8,10 @@ mod command_identifier_set;
 mod completion;
 mod configuration;
 mod doorbell;
+mod identifiers;
 mod identify;
 mod namespace;
+mod page_size;
 mod physical_region_page;
 mod queues;
 pub mod registers;
@@ -35,14 +37,17 @@ pub use configuration::{
     admin_queue_attributes, controller_configuration_with_shutdown_notification,
     enabled_controller_configuration,
 };
-pub use doorbell::{Doorbell, doorbell};
+pub use doorbell::Doorbell;
+pub use identifiers::{AdminQueueIdError, CommandId, IoQueueId};
 pub use identify::{
-    IdentifyController, IdentifyNamespace, logical_block_size_shift, metadata_size_bytes,
+    IdentifyController, IdentifyError, IdentifyNamespace, NamespaceError,
     parse_identify_controller, parse_identify_namespace,
 };
-pub use namespace::{Direction, Namespace};
+pub use namespace::{Direction, Namespace, TransferCommandError};
+pub use page_size::{PageSize, PageSizeError};
 pub use physical_region_page::{
-    PhysicalRegionPagePair, physical_region_page_list, physical_region_page_pair,
+    PhysicalRegionPageError, PhysicalRegionPagePair, physical_region_page_list,
+    physical_region_page_pair,
 };
 pub use queues::{CompletionQueue, ImpossibleHeadError, SubmissionQueue};
 pub use registers::{

@@ -1,0 +1,21 @@
+--- src/identify.rs
++++ replace != with == in IdentifyNamespace::blocks_per_transfer
+@@ -166,17 +166,17 @@
+     ///     Err(NamespaceError::UnitNotWholeLogicalBlocks { logical_block_bytes: 512, .. })
+     /// ));
+     /// ```
+     pub fn blocks_per_transfer(&self, unit_bytes: u64) -> Result<u16, NamespaceError> {
+         let logical_block_bytes = 1u64 << self.logical_block_size_shift;
+         if unit_bytes == 0 {
+             return Err(NamespaceError::ZeroUnitBytes);
+         }
+-        if unit_bytes & (logical_block_bytes - 1) != 0 {
++        if unit_bytes & (logical_block_bytes - 1) == /* ~ changed by cargo-mutants ~ */ 0 {
+             return Err(NamespaceError::UnitNotWholeLogicalBlocks {
+                 unit_bytes,
+                 logical_block_bytes,
+             });
+         }
+         let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+         u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
+             unit_bytes,

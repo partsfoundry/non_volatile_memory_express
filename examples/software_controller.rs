@@ -9,7 +9,7 @@
 use std::error::Error;
 
 use non_volatile_memory_express::{
-    Command, CommandIdentifierSet, Completion, CompletionQueue, SubmissionQueue,
+    Command, CommandIdentifierSet, Completion, CompletionQueue, PageSize, SubmissionQueue,
     physical_region_page_pair,
 };
 
@@ -69,18 +69,18 @@ fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
     let mut completion_queue = CompletionQueue::new(ENTRIES);
     let mut identifiers = CommandIdentifierSet::<1>::new();
     let mut heads = Vec::new();
+    let page_size = PageSize::new(4096)?;
     for batch in 0..batches {
         for block in 0..batch % 3 + 1 {
             let command_id = identifiers
                 .acquire()
                 .ok_or("every command identifier is in flight")?;
-            let pages = physical_region_page_pair(0x10_0000, 4096, 4096)
-                .ok_or("one page has no page pair")?;
+            let pages = physical_region_page_pair(0x10_0000, 4096, page_size)?;
             let read = Command::read(command_id, 1, block as u64 * 8, 8, pages);
             let slot = submission_queue
                 .push()
                 .ok_or("the submission ring is full")?;
-            controller.submission_ring[usize::from(slot)] = read.0;
+            controller.submission_ring[usize::from(slot)] = *read.as_dwords();
         }
         controller.ring_submission_tail(submission_queue.tail());
         loop {
@@ -101,9 +101,10 @@ fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
     }
     // A broken controller reports a head one past the tail, a command it was never given.
     let impossible = (submission_queue.tail() + 1) % ENTRIES;
-    let before = submission_queue;
+    let before = (submission_queue.head(), submission_queue.tail());
     let error = submission_queue.record_head(impossible).unwrap_err();
-    assert_eq!(submission_queue, before, "a refused head changes nothing");
+    let after = (submission_queue.head(), submission_queue.tail());
+    assert_eq!(after, before, "a refused head changes nothing");
     Ok((heads, error.to_string()))
 }
 

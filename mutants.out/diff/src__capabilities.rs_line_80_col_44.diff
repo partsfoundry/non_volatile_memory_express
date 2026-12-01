@@ -1,0 +1,21 @@
+--- src/capabilities.rs
++++ replace + with - in Capabilities::doorbell
+@@ -72,17 +72,17 @@
+     #[doc(alias = "SQyTDBL")]
+     #[doc(alias = "CQyHDBL")]
+     pub fn doorbell(&self, queue_id: u16, role: Doorbell) -> u64 {
+         let index = 2 * u64::from(queue_id)
+             + match role {
+                 Doorbell::SubmissionTail => 0,
+                 Doorbell::CompletionHead => 1,
+             };
+-        registers::FIRST_DOORBELL_REGISTER + index * (4u64 << self.doorbell_stride_exponent())
++        registers::FIRST_DOORBELL_REGISTER - /* ~ changed by cargo-mutants ~ */ index * (4u64 << self.doorbell_stride_exponent())
+     }
+ 
+     /// Maximum Queue Entries Supported (`CAP.MQES`), converted from the register's 0-based field
+     /// to a count. A caller creates no queue deeper than this.
+     #[doc(alias = "CAP.MQES")]
+     #[doc(alias = "MQES")]
+     pub fn maximum_queue_entries(self) -> u32 {
+         (self.0 as u32 & 0xffff) + 1

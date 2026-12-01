@@ -1,0 +1,21 @@
+--- src/identifiers.rs
++++ replace <impl core::fmt::Display for AdminQueueIdError>::fmt -> core::fmt::Result with Ok(Default::default())
+@@ -92,17 +92,17 @@
+ impl Default for AdminQueueIdError {
+     fn default() -> Self {
+         Self::new()
+     }
+ }
+ 
+ impl core::fmt::Display for AdminQueueIdError {
+     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+-        formatter.write_str("queue identifier 0 names the admin pair, not an I/O queue")
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for AdminQueueIdError {}
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;

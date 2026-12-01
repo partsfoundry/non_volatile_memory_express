@@ -1,0 +1,24 @@
+--- src/physical_region_page.rs
++++ delete match arm 1 in physical_region_page_pair
+@@ -60,20 +60,17 @@
+ pub fn physical_region_page_pair(
+     base_physical_address: u64,
+     length_bytes: u64,
+     page_size: PageSize,
+ ) -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> {
+     let pages = pages_touched(base_physical_address, length_bytes, page_size)?;
+     let page_size_bytes = page_size.bytes();
+     match pages {
+-        1 => Ok(PhysicalRegionPagePair {
+-            first_entry: base_physical_address,
+-            second_entry: 0,
+-        }),
++         /* ~ changed by cargo-mutants ~ */
+         // The second pointer is the next page boundary after the base, offset-free by
+         // construction. Checked: a base in the last page of the address space has no next
+         // boundary.
+         2 => Ok(PhysicalRegionPagePair {
+             first_entry: base_physical_address,
+             second_entry: (base_physical_address & !(page_size_bytes - 1))
+                 .checked_add(page_size_bytes)
+                 .ok_or(PhysicalRegionPageError::BeyondAddressSpace {

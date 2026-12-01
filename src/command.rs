@@ -2,6 +2,7 @@
 //! the sixteen dwords of a command.
 
 use crate::physical_region_page::PhysicalRegionPagePair;
+use crate::{CommandId, IoQueueId};
 
 /// Create an I/O submission queue (admin opcode, section 5).
 #[doc(alias = "Create I/O Submission Queue")]
@@ -67,11 +68,11 @@ pub const CONTROLLER_OR_NAMESPACE_STRUCTURE_ACTIVE_NAMESPACE_LIST: u32 = 0x02;
 /// # Examples
 ///
 /// ```
-/// use non_volatile_memory_express::{Command, PhysicalRegionPagePair};
+/// use non_volatile_memory_express::{Command, CommandId, PhysicalRegionPagePair};
 ///
 /// // Command identifier 3 reads four blocks from logical block 0x10 of namespace 1, into one page.
 /// let pages = PhysicalRegionPagePair { first_entry: 0x8000, second_entry: 0 };
-/// let read = Command::read(3, 1, 0x10, 4, pages);
+/// let read = Command::read(CommandId::new(3), 1, 0x10, 4, pages);
 /// let bytes = read.to_le_bytes();
 /// assert_eq!(bytes[0], 0x02); // the Read opcode
 /// assert_eq!(&bytes[2..4], &[3, 0]); // the command identifier
@@ -82,20 +83,20 @@ pub const CONTROLLER_OR_NAMESPACE_STRUCTURE_ACTIVE_NAMESPACE_LIST: u32 = 0x02;
 /// ```
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Command(pub [u32; 16]);
+pub struct Command([u32; 16]);
 
 impl Command {
     /// The common prefix every builder shares: opcode and command identifier in dword 0 (no fused
     /// operation, PRP data transfers), namespace id in dword 1, PRP1 and PRP2 in dwords 6 to 9.
     fn new(
         opcode: u8,
-        command_id: u16,
+        command_id: CommandId,
         namespace_id: u32,
         first_entry: u64,
         second_entry: u64,
     ) -> Self {
         let mut dwords = [0u32; 16];
-        dwords[0] = opcode as u32 | (command_id as u32) << 16;
+        dwords[0] = opcode as u32 | (command_id.get() as u32) << 16;
         dwords[1] = namespace_id;
         dwords[6] = first_entry as u32;
         dwords[7] = (first_entry >> 32) as u32;
@@ -111,11 +112,13 @@ impl Command {
     ///
     /// ```
     /// use non_volatile_memory_express::{
-    ///     ADMIN_IDENTIFY, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, Command,
+    ///     ADMIN_IDENTIFY, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, Command, CommandId,
     /// };
     ///
     /// // Command identifier 2 asks for namespace 1's data structure, written to bus address 0x9000.
-    /// let identify = Command::identify(2, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, 1, 0x9000);
+    /// let command_id = CommandId::new(2);
+    /// let identify =
+    ///     Command::identify(command_id, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, 1, 0x9000);
     /// let bytes = identify.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_IDENTIFY);
     /// assert_eq!(&bytes[4..8], &[1, 0, 0, 0]); // the namespace
@@ -124,7 +127,7 @@ impl Command {
     /// ```
     #[must_use]
     pub fn identify(
-        command_id: u16,
+        command_id: CommandId,
         controller_or_namespace_structure: u32,
         namespace_id: u32,
         data_physical_address: u64,
@@ -144,8 +147,8 @@ impl Command {
     /// (`PC`=1) at `queue_physical_address`. Interrupts stay off (`IEN`=0): the driver completes by
     /// polling the phase tag, so no vector is named and none is needed.
     ///
-    /// The caller keeps `entries` within [`crate::Capabilities::maximum_queue_entries`] and
-    /// `queue_id` above 0, which names the admin pair; this builder checks neither.
+    /// The caller keeps `entries` within [`crate::Capabilities::maximum_queue_entries`]; this
+    /// builder does not check it.
     ///
     /// # Panics
     ///
@@ -154,19 +157,23 @@ impl Command {
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{ADMIN_CREATE_IO_COMPLETION_QUEUE, Command};
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_CREATE_IO_COMPLETION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
+    /// };
     ///
     /// // Command identifier 4 creates completion queue 1, 64 entries deep, at bus address 0x20000.
-    /// let create = Command::create_io_completion_queue(4, 1, 64, 0x2_0000);
+    /// let queue_id = IoQueueId::new(1)?;
+    /// let create = Command::create_io_completion_queue(CommandId::new(4), queue_id, 64, 0x2_0000);
     /// let bytes = create.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_CREATE_IO_COMPLETION_QUEUE);
     /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
     /// assert_eq!(&bytes[44..48], &[1, 0, 0, 0]); // physically contiguous, interrupts off
+    /// # Ok::<(), AdminQueueIdError>(())
     /// ```
     #[must_use]
     pub fn create_io_completion_queue(
-        command_id: u16,
-        queue_id: u16,
+        command_id: CommandId,
+        queue_id: IoQueueId,
         entries: u16,
         queue_physical_address: u64,
     ) -> Self {
@@ -178,7 +185,7 @@ impl Command {
             0,
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
-        command.0[10] = queue_id as u32 | ((entries as u32 - 1) << 16);
+        command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
         command.0[11] = 1; // PC only; IEN=0
         command
     }
@@ -187,8 +194,8 @@ impl Command {
     /// `queue_physical_address`, completing into completion queue `completion_queue_id` (which must already exist,
     /// so the pair is created completion queue first).
     ///
-    /// The caller keeps `entries` within [`crate::Capabilities::maximum_queue_entries`] and
-    /// `queue_id` above 0, which names the admin pair; this builder checks neither.
+    /// The caller keeps `entries` within [`crate::Capabilities::maximum_queue_entries`]; this
+    /// builder does not check it.
     ///
     /// # Panics
     ///
@@ -197,22 +204,27 @@ impl Command {
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{ADMIN_CREATE_IO_SUBMISSION_QUEUE, Command};
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_CREATE_IO_SUBMISSION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
+    /// };
     ///
     /// // Command identifier 5 creates submission queue 1, 64 entries deep, at bus address 0x30000,
     /// // completing into completion queue 1.
-    /// let create = Command::create_io_submission_queue(5, 1, 64, 1, 0x3_0000);
+    /// let queue_id = IoQueueId::new(1)?;
+    /// let create =
+    ///     Command::create_io_submission_queue(CommandId::new(5), queue_id, 64, queue_id, 0x3_0000);
     /// let bytes = create.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_CREATE_IO_SUBMISSION_QUEUE);
     /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
     /// assert_eq!(&bytes[44..48], &[1, 0, 1, 0]); // physically contiguous, completion queue 1
+    /// # Ok::<(), AdminQueueIdError>(())
     /// ```
     #[must_use]
     pub fn create_io_submission_queue(
-        command_id: u16,
-        queue_id: u16,
+        command_id: CommandId,
+        queue_id: IoQueueId,
         entries: u16,
-        completion_queue_id: u16,
+        completion_queue_id: IoQueueId,
         queue_physical_address: u64,
     ) -> Self {
         let mut command = Self::new(
@@ -223,8 +235,8 @@ impl Command {
             0,
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
-        command.0[10] = queue_id as u32 | ((entries as u32 - 1) << 16);
-        command.0[11] = 1 | (completion_queue_id as u32) << 16; // physically contiguous, and the paired completion queue
+        command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
+        command.0[11] = 1 | u32::from(completion_queue_id.get()) << 16; // physically contiguous, and the paired completion queue
         command
     }
 
@@ -233,47 +245,47 @@ impl Command {
     /// for any of them; a command that had no completion posted is aborted (section 5.6). Its
     /// ring memory is then the host's again.
     ///
-    /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
-    /// check it.
-    ///
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{ADMIN_DELETE_IO_SUBMISSION_QUEUE, Command};
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_DELETE_IO_SUBMISSION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
+    /// };
     ///
-    /// let delete = Command::delete_io_submission_queue(6, 1);
+    /// let delete = Command::delete_io_submission_queue(CommandId::new(6), IoQueueId::new(1)?);
     /// let bytes = delete.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_DELETE_IO_SUBMISSION_QUEUE);
     /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+    /// # Ok::<(), AdminQueueIdError>(())
     /// ```
     #[must_use]
-    pub fn delete_io_submission_queue(command_id: u16, queue_id: u16) -> Self {
+    pub fn delete_io_submission_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
         let mut command = Self::new(ADMIN_DELETE_IO_SUBMISSION_QUEUE, command_id, 0, 0, 0);
-        command.0[10] = queue_id as u32;
+        command.0[10] = u32::from(queue_id.get());
         command
     }
 
     /// Delete I/O Completion Queue (admin): queue `queue_id`. Every submission queue paired with
     /// it must be deleted first, or the command fails with Invalid Queue Deletion (section 5.5).
     ///
-    /// The caller keeps `queue_id` above 0, which names the admin queue; this builder does not
-    /// check it.
-    ///
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{ADMIN_DELETE_IO_COMPLETION_QUEUE, Command};
+    /// use non_volatile_memory_express::{
+    ///     ADMIN_DELETE_IO_COMPLETION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
+    /// };
     ///
     /// // Delete the submission queue first, then the completion queue it was paired with.
-    /// let delete = Command::delete_io_completion_queue(7, 1);
+    /// let delete = Command::delete_io_completion_queue(CommandId::new(7), IoQueueId::new(1)?);
     /// let bytes = delete.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_DELETE_IO_COMPLETION_QUEUE);
     /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+    /// # Ok::<(), AdminQueueIdError>(())
     /// ```
     #[must_use]
-    pub fn delete_io_completion_queue(command_id: u16, queue_id: u16) -> Self {
+    pub fn delete_io_completion_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
         let mut command = Self::new(ADMIN_DELETE_IO_COMPLETION_QUEUE, command_id, 0, 0, 0);
-        command.0[10] = queue_id as u32;
+        command.0[10] = u32::from(queue_id.get());
         command
     }
 
@@ -288,7 +300,7 @@ impl Command {
     /// On `blocks` of 0, which the 0-based wire field cannot carry: it would wrap to 65536.
     #[must_use]
     pub fn read(
-        command_id: u16,
+        command_id: CommandId,
         namespace_id: u32,
         starting_logical_block: u64,
         blocks: u16,
@@ -315,9 +327,9 @@ impl Command {
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{Command, NON_VOLATILE_MEMORY_FLUSH};
+    /// use non_volatile_memory_express::{Command, CommandId, NON_VOLATILE_MEMORY_FLUSH};
     ///
-    /// let flush = Command::flush(8, 1);
+    /// let flush = Command::flush(CommandId::new(8), 1);
     /// let bytes = flush.to_le_bytes();
     /// assert_eq!(bytes[0], NON_VOLATILE_MEMORY_FLUSH);
     /// assert_eq!(&bytes[2..4], &[8, 0]); // the command identifier
@@ -325,7 +337,7 @@ impl Command {
     /// assert!(bytes[8..].iter().all(|&byte| byte == 0)); // no data, no range
     /// ```
     #[must_use]
-    pub fn flush(command_id: u16, namespace_id: u32) -> Self {
+    pub fn flush(command_id: CommandId, namespace_id: u32) -> Self {
         Self::new(NON_VOLATILE_MEMORY_FLUSH, command_id, namespace_id, 0, 0)
     }
 
@@ -334,11 +346,13 @@ impl Command {
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{Command, NON_VOLATILE_MEMORY_WRITE, PhysicalRegionPagePair};
+    /// use non_volatile_memory_express::{
+    ///     Command, CommandId, NON_VOLATILE_MEMORY_WRITE, PhysicalRegionPagePair,
+    /// };
     ///
     /// // Command identifier 9 writes one block to logical block 0 of namespace 1, from one page.
     /// let pages = PhysicalRegionPagePair { first_entry: 0xa000, second_entry: 0 };
-    /// let write = Command::write(9, 1, 0, 1, pages);
+    /// let write = Command::write(CommandId::new(9), 1, 0, 1, pages);
     /// let bytes = write.to_le_bytes();
     /// assert_eq!(bytes[0], NON_VOLATILE_MEMORY_WRITE);
     /// assert_eq!(&bytes[48..50], &[0, 0]); // one block, 0-based on the wire
@@ -349,7 +363,7 @@ impl Command {
     /// On `blocks` of 0, which the 0-based wire field cannot carry: it would wrap to 65536.
     #[must_use]
     pub fn write(
-        command_id: u16,
+        command_id: CommandId,
         namespace_id: u32,
         starting_logical_block: u64,
         blocks: u16,
@@ -380,11 +394,11 @@ impl Command {
     ///
     /// ```
     /// use non_volatile_memory_express::{
-    ///     ADMIN_SET_FEATURES, Command, FEATURE_IDENTIFIER_NUMBER_OF_QUEUES,
+    ///     ADMIN_SET_FEATURES, Command, CommandId, FEATURE_IDENTIFIER_NUMBER_OF_QUEUES,
     /// };
     ///
     /// // Command identifier 1 asks for one I/O submission queue and one I/O completion queue.
-    /// let set = Command::set_number_of_queues(1, 1, 1);
+    /// let set = Command::set_number_of_queues(CommandId::new(1), 1, 1);
     /// let bytes = set.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_SET_FEATURES);
     /// assert_eq!(bytes[40], FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
@@ -399,7 +413,7 @@ impl Command {
     #[doc(alias = "Number of Queues")]
     #[must_use]
     pub fn set_number_of_queues(
-        command_id: u16,
+        command_id: CommandId,
         submission_queues: u16,
         completion_queues: u16,
     ) -> Self {
@@ -411,6 +425,24 @@ impl Command {
         command.0[10] = u32::from(FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
         command.0[11] = u32::from(submission_queues - 1) | u32::from(completion_queues - 1) << 16;
         command
+    }
+
+    /// The sixteen dwords of the entry, each a host value, dword 0 first. A caller on a
+    /// little-endian host may copy them into the ring as they are; [`Command::to_le_bytes`] gives
+    /// the wire order on any host.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use non_volatile_memory_express::{Command, CommandId};
+    ///
+    /// let flush = Command::flush(CommandId::new(8), 1);
+    /// assert_eq!(flush.as_dwords()[0], 8 << 16); // the Flush opcode is 0
+    /// assert_eq!(flush.as_dwords()[1], 1); // the namespace
+    /// ```
+    #[must_use]
+    pub fn as_dwords(&self) -> &[u32; 16] {
+        &self.0
     }
 
     /// The 64 bytes of the entry in the order the controller reads them: each dword
@@ -427,7 +459,7 @@ impl Command {
     /// The body `read` and `write` share, which differ only in their opcode.
     fn transfer(
         opcode: u8,
-        command_id: u16,
+        command_id: CommandId,
         namespace_id: u32,
         starting_logical_block: u64,
         blocks: u16,
@@ -460,6 +492,14 @@ const QUEUE_DWORD_FIELDS_DO_NOT_OVERLAP: () = assert!(0xffffu32 + (0xffff << 16)
 mod tests {
     use super::*;
 
+    fn id(value: u16) -> CommandId {
+        CommandId::new(value)
+    }
+
+    fn queue(value: u16) -> IoQueueId {
+        IoQueueId::new(value).expect("a test names an I/O queue")
+    }
+
     fn pages(first_entry: u64, second_entry: u64) -> PhysicalRegionPagePair {
         PhysicalRegionPagePair {
             first_entry,
@@ -469,7 +509,7 @@ mod tests {
 
     #[test]
     fn a_read_command_encodes_the_specified_dwords() {
-        let command = Command::read(7, 1, 0x1_0000_0008, 8, pages(0xdead_b000, 0));
+        let command = Command::read(id(7), 1, 0x1_0000_0008, 8, pages(0xdead_b000, 0));
         assert_eq!(
             command.0[0],
             0x02 | 7 << 16,
@@ -492,7 +532,7 @@ mod tests {
     #[test]
     fn a_write_command_encodes_the_specified_dwords() {
         // The mirror of the read test: `write` differs from `read` only in its opcode.
-        let command = Command::write(7, 1, 0x1_0000_0008, 8, pages(0xdead_b000, 0));
+        let command = Command::write(id(7), 1, 0x1_0000_0008, 8, pages(0xdead_b000, 0));
         assert_eq!(
             command.0[0],
             0x01 | 7 << 16,
@@ -514,7 +554,7 @@ mod tests {
 
     #[test]
     fn the_second_entry_lands_in_dwords_eight_and_nine() {
-        let command = Command::read(1, 1, 0, 1, pages(0x1000, 0x2_0000_3000));
+        let command = Command::read(id(1), 1, 0, 1, pages(0x1000, 0x2_0000_3000));
         assert_eq!(
             (command.0[8], command.0[9]),
             (0x3000, 2),
@@ -524,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_flush_command_carries_only_the_opcode_identifier_and_namespace() {
-        let command = Command::flush(9, 4);
+        let command = Command::flush(id(9), 4);
         let mut expected = [0u32; 16];
         expected[0] = NON_VOLATILE_MEMORY_FLUSH as u32 | 9 << 16;
         expected[1] = 4;
@@ -533,7 +573,12 @@ mod tests {
 
     #[test]
     fn an_identify_command_names_its_structure_in_dword_ten() {
-        let command = Command::identify(3, CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER, 0, 0x8000);
+        let command = Command::identify(
+            id(3),
+            CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER,
+            0,
+            0x8000,
+        );
         assert_eq!(command.0[0], ADMIN_IDENTIFY as u32 | 3 << 16);
         assert_eq!(command.0[6], 0x8000);
         assert_eq!(command.0[10], 1);
@@ -541,7 +586,8 @@ mod tests {
 
     #[test]
     fn queue_creation_packs_size_and_pairing() {
-        let completion_queue_command = Command::create_io_completion_queue(1, 3, 16, 0x2000);
+        let completion_queue_command =
+            Command::create_io_completion_queue(id(1), queue(3), 16, 0x2000);
         assert_eq!(
             completion_queue_command.0[0] & 0xff,
             ADMIN_CREATE_IO_COMPLETION_QUEUE as u32
@@ -555,7 +601,8 @@ mod tests {
             completion_queue_command.0[11], 1,
             "physically contiguous, interrupts off"
         );
-        let submission_queue_command = Command::create_io_submission_queue(2, 3, 16, 3, 0x3000);
+        let submission_queue_command =
+            Command::create_io_submission_queue(id(2), queue(3), 16, queue(3), 0x3000);
         assert_eq!(
             submission_queue_command.0[0] & 0xff,
             ADMIN_CREATE_IO_SUBMISSION_QUEUE as u32
@@ -573,9 +620,15 @@ mod tests {
         let mut expected = [0u32; 16];
         expected[0] = ADMIN_DELETE_IO_SUBMISSION_QUEUE as u32 | 7 << 16;
         expected[10] = 0xfffe;
-        assert_eq!(Command::delete_io_submission_queue(7, 0xfffe).0, expected);
+        assert_eq!(
+            Command::delete_io_submission_queue(id(7), queue(0xfffe)).0,
+            expected
+        );
         expected[0] = ADMIN_DELETE_IO_COMPLETION_QUEUE as u32 | 8 << 16;
-        assert_eq!(Command::delete_io_completion_queue(8, 0xfffe).0, expected);
+        assert_eq!(
+            Command::delete_io_completion_queue(id(8), queue(0xfffe)).0,
+            expected
+        );
     }
 
     /// Two entries is the smallest queue the specification allows, and the builders accept it:
@@ -583,11 +636,11 @@ mod tests {
     #[test]
     fn queue_creation_accepts_the_two_entry_minimum() {
         assert_eq!(
-            Command::create_io_completion_queue(1, 1, 2, 0x2000).0[10],
+            Command::create_io_completion_queue(id(1), queue(1), 2, 0x2000).0[10],
             1 | 1 << 16
         );
         assert_eq!(
-            Command::create_io_submission_queue(1, 1, 2, 1, 0x3000).0[10],
+            Command::create_io_submission_queue(id(1), queue(1), 2, queue(1), 0x3000).0[10],
             1 | 1 << 16
         );
     }
@@ -595,13 +648,13 @@ mod tests {
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_one_entry_completion_queue_is_refused() {
-        let _ = Command::create_io_completion_queue(1, 1, 1, 0x2000);
+        let _ = Command::create_io_completion_queue(id(1), queue(1), 1, 0x2000);
     }
 
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_zero_entry_submission_queue_is_refused_rather_than_overflowing() {
-        let _ = Command::create_io_submission_queue(1, 1, 0, 1, 0x3000);
+        let _ = Command::create_io_submission_queue(id(1), queue(1), 0, queue(1), 0x3000);
     }
 
     #[test]
@@ -610,25 +663,25 @@ mod tests {
         expected[0] = ADMIN_SET_FEATURES as u32 | 3 << 16;
         expected[10] = 0x07;
         expected[11] = 4 | 6 << 16;
-        assert_eq!(Command::set_number_of_queues(3, 5, 7).0, expected);
+        assert_eq!(Command::set_number_of_queues(id(3), 5, 7).0, expected);
         // The widest counts: 65,535 queues of each kind, 0xfffe on the wire.
         assert_eq!(
-            Command::set_number_of_queues(3, u16::MAX, u16::MAX).0[11],
+            Command::set_number_of_queues(id(3), u16::MAX, u16::MAX).0[11],
             0xfffe | 0xfffe << 16
         );
-        assert_eq!(Command::set_number_of_queues(3, 1, 1).0[11], 0);
+        assert_eq!(Command::set_number_of_queues(id(3), 1, 1).0[11], 0);
     }
 
     #[test]
     #[should_panic(expected = "a host asks for at least one queue of each kind")]
     fn set_number_of_queues_refuses_zero_submission_queues() {
-        let _ = Command::set_number_of_queues(1, 0, 1);
+        let _ = Command::set_number_of_queues(id(1), 0, 1);
     }
 
     #[test]
     #[should_panic(expected = "a host asks for at least one queue of each kind")]
     fn set_number_of_queues_refuses_zero_completion_queues() {
-        let _ = Command::set_number_of_queues(1, 1, 0);
+        let _ = Command::set_number_of_queues(id(1), 1, 0);
     }
 
     #[test]

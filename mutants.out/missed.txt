@@ -1,0 +1,7 @@
+src/command.rs:188:51: replace | with ^ in Command::create_io_completion_queue
+src/command.rs:238:51: replace | with ^ in Command::create_io_submission_queue
+src/command.rs:239:27: replace | with ^ in Command::create_io_submission_queue
+src/command.rs:426:58: replace | with ^ in Command::set_number_of_queues
+src/configuration.rs:36:41: replace | with ^ in enabled_controller_configuration
+src/configuration.rs:36:31: replace | with ^ in enabled_controller_configuration
+src/configuration.rs:36:7: replace | with ^ in enabled_controller_configuration

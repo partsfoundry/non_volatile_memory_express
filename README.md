@@ -28,9 +28,16 @@ documentation test.
 
 ```rust
 use non_volatile_memory_express::{
-    Command, Completion, CompletionQueue, Doorbell, SubmissionQueue, admin_queue_attributes,
-    doorbell, physical_region_page_pair,
+    Capabilities, Command, CommandId, Completion, CompletionQueue, Doorbell, PageSize,
+    SubmissionQueue, admin_queue_attributes, physical_region_page_pair,
 };
+
+# fn main() -> Result<(), Box<dyn core::error::Error>> {
+// The controller's Capabilities register, read from offset 0 of BAR0. This one reports a Doorbell
+// Stride of 0.
+let capabilities = Capabilities::new(0x0040_0000_0f00_07ff);
+// The memory page size the controller is enabled with, which every pointer builder takes too.
+let page_size = PageSize::new(4096)?;
 
 // Bring-up writes the admin ring sizes to the Admin Queue Attributes register before it enables
 // the controller; the driver's own admin rings use the same counts.
@@ -40,15 +47,16 @@ let mut submission_queue = SubmissionQueue::new(64);
 let mut completion_queue = CompletionQueue::new(64);
 
 // Read eight 512-byte blocks from LBA 0 of namespace 1 into a buffer that straddles a page.
-let pages = physical_region_page_pair(0x4000_0800, 4096, 4096).expect("two pages suffice");
+let pages = physical_region_page_pair(0x4000_0800, 4096, page_size)?;
 // Command identifier 1, namespace 1, starting logical block 0, eight blocks.
-let read = Command::read(1, 1, 0, 8, pages);
-// Write `read.0` into submission slot `slot`, issue a write barrier, then ring the tail:
-let slot = submission_queue.push().expect("the ring has room");
-// The third argument is the raw `CAP.DSTRD` field, `Capabilities::doorbell_stride_exponent`, not bytes.
-assert_eq!(doorbell(1, Doorbell::SubmissionTail, 0), 0x1008); // write the tail here
+let command_id = CommandId::new(1);
+let read = Command::read(command_id, 1, 0, 8, pages);
+// Write `read.to_le_bytes()` into submission slot `slot`, issue a write barrier, then ring the
+// tail:
+let slot = submission_queue.push().ok_or("the ring is full")?;
+assert_eq!(capabilities.doorbell(1, Doorbell::SubmissionTail), 0x1008); // write the tail here
 assert_eq!((slot, submission_queue.tail()), (0, 1));
-assert_eq!(read.0[1], 1);
+assert_eq!(read.as_dwords()[1], 1);
 
 // Poll dword 3 of completion slot `completion_queue.head()` until its phase bit (bit 16) carries
 // the expected phase, issue a read barrier, then read dwords 0 to 2. Here the controller reports
@@ -60,14 +68,14 @@ let done = Completion::from_dwords([0, 0, 1 | (1 << 16), dword_three]);
 assert!(completion_queue.is_owned(&done)); // the phase tag only
 // Ownership says the entry is fresh, not that it answers a command this driver issued: match the
 // identifiers against the commands in flight.
-assert!(done.submission_queue_id == 1 && done.command_id == 1 && done.is_success());
+assert!(done.submission_queue_id == 1 && done.command_id == command_id && done.is_success());
 // The head comes from the controller, so it is checked: an impossible one is an error to handle
-// (here, by giving up), never a panic.
-submission_queue
-    .record_head(done.submission_queue_head)
-    .expect("the controller consumed the command it was given");
-// Write the new head to doorbell(1, Doorbell::CompletionHead, stride).
+// (here, by returning it), never a panic.
+submission_queue.record_head(done.submission_queue_head)?;
+// Write the new head to `capabilities.doorbell(1, Doorbell::CompletionHead)`.
 assert_eq!(completion_queue.pop(), 1);
+# Ok(())
+# }
 ```
 
 `examples/software_controller.rs` runs the whole loop against a controller modeled over two
@@ -97,12 +105,12 @@ module:
 - `completion_pop_stays_in_bounds_and_flips_only_at_the_wrap`: a completion pop keeps the head
   inside the ring, and the expected phase flips exactly once per lap.
 - `distinct_doorbells_never_collide`: two different (queue, role) pairs never share a doorbell
-  offset, for every stride a controller may report.
-- `physical_region_page_pair_is_total_and_page_disciplined`: for any base, length and page size,
-  the pair either refuses or covers the transfer; the second entry is zero when one page suffices,
+  offset under `Capabilities::doorbell`, for every capabilities register a controller may report.
+- `physical_region_page_pair_is_total_and_page_disciplined`: for any base, length and page size
+  from 4 KiB to 64 KiB, the pair either refuses or covers the transfer; the second entry is zero when one page suffices,
   and otherwise the page boundary right after the base.
-- `a_page_list_names_exactly_the_pages_after_the_first`: a PRP list built for a transfer of three
-  or more pages names each page after the first, page-aligned and in order. It ends at the page
+- `a_page_list_names_exactly_the_pages_after_the_first`: for page sizes from 4 KiB to 16 KiB, a
+  PRP list built for a transfer of three or more pages names each page after the first, page-aligned and in order. It ends at the page
   that holds the transfer's last byte, writes no slot past them and stays inside the list's own
   page. A refused list, and the list of a one- or two-page transfer, are left unchanged.
 - `a_transfer_command_is_only_built_for_a_block_the_namespace_has`: `Namespace::transfer_command`
@@ -121,10 +129,10 @@ module:
 - `capabilities_decode_is_total_and_reads_the_specified_bits`: for any value of the capabilities
   register, every `Capabilities` field lies in the range its width allows and equals the bits at
   its place in the register.
-- `controller_configuration_round_trips_the_page_size`: `enabled_controller_configuration` accepts
-  exactly the powers of two from 4 KiB to 128 MiB, encodes each so that its Memory Page Size field
-  decodes back to the same size, and accepts every minimum and maximum a capabilities register
-  can name.
+- `controller_configuration_round_trips_the_page_size`: `PageSize::new` accepts exactly the
+  powers of two from 4 KiB to 128 MiB, and `enabled_controller_configuration` encodes each so that
+  its Memory Page Size field decodes back to the same size. `PageSize::new` accepts every minimum
+  and maximum a capabilities register can name.
 - `admin_queue_attributes_round_trip_the_two_sizes`: for any two counts from 2 to 4096,
   `admin_queue_attributes` packs each 0-based into its own 12-bit field, so both decode back to
   the counts asked for, and it sets no reserved bit.
@@ -147,7 +155,8 @@ module:
   `ImpossibleHeadError` with the ring unchanged, and no reported head panics the driver.
 - `blocks_per_transfer_never_truncates_the_count`: for any transfer unit and any accepted LBA
   shift, `IdentifyNamespace::blocks_per_transfer` returns a count of at least 1 that covers exactly
-  the unit, or `None`. A unit of 65536 logical blocks or more never wraps to a count of 0.
+  the unit, or a `NamespaceError`. A unit of 65536 logical blocks or more never wraps to a count of
+  0.
 
 Each harness has a falsification record at `falsifications/<module.path>.<harness>.patch`.
 Apply one with `patch -p1 < falsifications/<module.path>.<harness>.patch` from the crate root,
@@ -197,16 +206,14 @@ specification sets (section 7.6.1). The offsets are in the `registers` module.
   entry with a fresh phase and a command identifier nobody issued passes it, so the caller matches
   `command_id` and `submission_queue_id` against the commands it has in flight.
 - The queue builders `Command::create_io_completion_queue` and
-  `Command::create_io_submission_queue` panic on fewer than two entries, and the two PRP
-  builders, `physical_region_page_pair` and `physical_region_page_list`, panic on a page size that
-  is not a power of two of at least 512 bytes. These are caller mistakes, and no value the
-  controller writes reaches either panic. The
-  caller checks the queue depth against `Capabilities::maximum_queue_entries` and keeps queue
-  identifier 0, the admin pair, out of the I/O queue builders.
-- `physical_region_page_pair` covers at most two pages and returns `None` for a longer transfer.
-  `physical_region_page_list` builds the list for one, in a page the caller maps, and returns
-  `None` for a list that would cross into a second list page: a 4 KiB page carries a transfer of
-  up to 513 pages.
+  `Command::create_io_submission_queue` panic on fewer than two entries. This is a caller
+  mistake, and no value the controller writes reaches the panic. The caller checks the queue depth
+  against `Capabilities::maximum_queue_entries`. Queue identifier 0, the admin pair, cannot reach
+  the I/O queue builders, since `IoQueueId::new` refuses it.
+- `physical_region_page_pair` covers at most two pages and refuses a longer transfer with
+  `PhysicalRegionPageError::NeedsList`. `physical_region_page_list` builds the list for one, in a
+  page the caller maps, and refuses a list that would cross into a second list page with
+  `PhysicalRegionPageError::ListCrossesPage`: a 4 KiB page carries a transfer of up to 513 pages.
 - `parse_identify_controller` reads `MDTS` and `NN` and leaves the queue entry sizes, `SQES` and
   `CQES` (bytes 512 and 513), unread. `enabled_controller_configuration` always configures
   64-byte submission and 16-byte completion entries, the sizes of the non-volatile memory (NVM) command set, which the
@@ -222,8 +229,8 @@ specification sets (section 7.6.1). The offsets are in the `registers` module.
 - `parse_identify_namespace` refuses LBA formats outside 512 bytes to 4 KiB per block, any
   format index past `NLBAF`, and any format with metadata, at the end of each block or in a
   separate buffer. The read and write
-  builders carry no Metadata Pointer. `logical_block_size_shift` and
-  `metadata_size_bytes` report what it refused.
+  builders carry no Metadata Pointer. Each refusal is an `IdentifyError` variant that carries what
+  it refused: the structure's length, the format index, the block size or the metadata size.
 - Not proven: the meaning of a status code within its code type, and anything in time, which
   belongs to the caller. The proofs place each part of the status field at its bits, and the crate
   names only the generic code type and two of its codes.

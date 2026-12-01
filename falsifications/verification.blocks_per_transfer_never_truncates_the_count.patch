@@ -9,12 +9,15 @@ Expected to fail: the harness's `assert!(blocks >= 1)`.
 diff --git a/src/identify.rs b/src/identify.rs
 --- a/src/identify.rs
 +++ b/src/identify.rs
-@@ -87,7 +87,7 @@
-         if unit_bytes == 0 || unit_bytes & ((1 << self.logical_block_size_shift) - 1) != 0 {
-             return None;
+@@ -178,10 +178,7 @@ impl IdentifyNamespace {
+             });
          }
--        u16::try_from(unit_bytes >> self.logical_block_size_shift).ok()
-+        Some((unit_bytes >> self.logical_block_size_shift) as u16)
+         let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+-        u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
+-            unit_bytes,
+-            logical_blocks,
+-        })
++        Ok(logical_blocks as u16)
      }
  }
  

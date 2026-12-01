@@ -1,0 +1,41 @@
+--- src/physical_region_page.rs
++++ replace physical_region_page_pair -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> with Ok(Default::default())
+@@ -57,37 +57,17 @@
+ /// ```
+ #[doc(alias = "physical region page")]
+ #[doc(alias = "PRP")]
+ pub fn physical_region_page_pair(
+     base_physical_address: u64,
+     length_bytes: u64,
+     page_size: PageSize,
+ ) -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> {
+-    let pages = pages_touched(base_physical_address, length_bytes, page_size)?;
+-    let page_size_bytes = page_size.bytes();
+-    match pages {
+-        1 => Ok(PhysicalRegionPagePair {
+-            first_entry: base_physical_address,
+-            second_entry: 0,
+-        }),
+-        // The second pointer is the next page boundary after the base, offset-free by
+-        // construction. Checked: a base in the last page of the address space has no next
+-        // boundary.
+-        2 => Ok(PhysicalRegionPagePair {
+-            first_entry: base_physical_address,
+-            second_entry: (base_physical_address & !(page_size_bytes - 1))
+-                .checked_add(page_size_bytes)
+-                .ok_or(PhysicalRegionPageError::BeyondAddressSpace {
+-                    base_physical_address,
+-                    length_bytes,
+-                })?,
+-        }),
+-        _ => Err(PhysicalRegionPageError::NeedsList { pages }),
+-    }
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// How many pages of `page_size` a transfer of `length_bytes` at `base_physical_address`
+ /// touches, at least 1; refused when the transfer is empty or its end wraps.
+ fn pages_touched(
+     base_physical_address: u64,
+     length_bytes: u64,
+     page_size: PageSize,

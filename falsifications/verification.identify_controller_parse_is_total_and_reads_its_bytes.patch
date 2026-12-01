@@ -10,12 +10,12 @@ Expected to fail: the harness's `assert_eq!(controller.maximum_data_transfer_pag
 diff --git a/src/identify.rs b/src/identify.rs
 --- a/src/identify.rs
 +++ b/src/identify.rs
-@@ -111,7 +111,7 @@
- pub fn parse_identify_controller(data: &[u8]) -> Option<IdentifyController> {
-     let number_of_namespaces = data.get(516..520)?;
-     Some(IdentifyController {
+@@ -216,7 +216,7 @@ pub fn parse_identify_controller(data: &[u8]) -> Result<IdentifyController, Iden
+     let mut number_of_namespaces = [0u8; 4];
+     number_of_namespaces.copy_from_slice(&data[516..520]);
+     Ok(IdentifyController {
 -        maximum_data_transfer_page_shift: data[77],
 +        maximum_data_transfer_page_shift: data[76],
-         maximum_namespace_id: u32::from_le_bytes(number_of_namespaces.try_into().ok()?),
+         maximum_namespace_id: u32::from_le_bytes(number_of_namespaces),
      })
  }

@@ -45,9 +45,9 @@ mod linux {
     use non_volatile_memory_express::{
         CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE,
         CONTROLLER_STATUS_FATAL, CONTROLLER_STATUS_READY, CONTROLLER_STATUS_SHUTDOWN_COMPLETE,
-        Capabilities, Command, CommandIdentifierSet, Completion, CompletionQueue, Direction,
-        Doorbell, Namespace, SubmissionQueue, admin_queue_attributes,
-        controller_configuration_with_shutdown_notification, doorbell,
+        Capabilities, Command, CommandId, CommandIdentifierSet, Completion, CompletionQueue,
+        Direction, Doorbell, IoQueueId, Namespace, PageSize, SubmissionQueue,
+        admin_queue_attributes, controller_configuration_with_shutdown_notification,
         enabled_controller_configuration, parse_identify_controller, parse_identify_namespace,
     };
     use std::fs::{self, File, OpenOptions};
@@ -115,24 +115,28 @@ mod linux {
     struct Shape {
         depth: u16,
         page_bytes: u64,
+        memory_page: PageSize,
     }
 
     impl Shape {
         fn from_command_line() -> Outcome<Self> {
             let line = fs::read_to_string("/proc/cmdline").unwrap_or_default();
-            let mut shape = Shape {
-                depth: DEFAULT_DEPTH,
-                page_bytes: DEFAULT_PAGE_BYTES,
-            };
+            let mut depth = DEFAULT_DEPTH;
+            let mut page_bytes = DEFAULT_PAGE_BYTES;
             for word in line.split_whitespace() {
                 if let Some(value) = word.strip_prefix("qemu_driver.depth=") {
-                    shape.depth = value.parse().map_err(|_| format!("bad depth {value:?}"))?;
+                    depth = value.parse().map_err(|_| format!("bad depth {value:?}"))?;
                 } else if let Some(value) = word.strip_prefix("qemu_driver.page_bytes=") {
-                    shape.page_bytes = value
+                    page_bytes = value
                         .parse()
                         .map_err(|_| format!("bad page size {value:?}"))?;
                 }
             }
+            let shape = Shape {
+                depth,
+                page_bytes,
+                memory_page: PageSize::new(page_bytes).map_err(|error| error.to_string())?,
+            };
             if shape.depth < 2 {
                 return Err(format!(
                     "a ring holds at least 2 entries, not {}",
@@ -145,9 +149,7 @@ mod linux {
                     shape.depth, shape.page_bytes
                 ));
             }
-            if !shape.page_bytes.is_power_of_two()
-                || !(HOST_PAGE_BYTES..=HUGE_PAGE_BYTES).contains(&shape.page_bytes)
-            {
+            if !(HOST_PAGE_BYTES..=HUGE_PAGE_BYTES).contains(&shape.page_bytes) {
                 return Err(format!("no memory for {}-byte pages", shape.page_bytes));
             }
             Ok(shape)
@@ -441,9 +443,9 @@ mod linux {
         fn execute(
             &mut self,
             registers: &Registers,
-            stride: u32,
+            capabilities: Capabilities,
             identifiers: &mut CommandIdentifierSet<1>,
-            build: impl FnOnce(u16) -> Outcome<Command>,
+            build: impl FnOnce(CommandId) -> Outcome<Command>,
         ) -> Outcome<Completion> {
             let command_id = identifiers
                 .acquire()
@@ -453,14 +455,14 @@ mod linux {
                 .submission
                 .push()
                 .ok_or("the submission ring is full")?;
-            for (index, dword) in command.0.iter().enumerate() {
+            for (index, dword) in command.as_dwords().iter().enumerate() {
                 self.submission_memory
                     .write_u32(usize::from(slot) * 64 + index * 4, *dword);
             }
             fence(Ordering::SeqCst); // the entry before the tail doorbell
             let tail = u32::from(self.submission.tail());
             registers.write(
-                doorbell(self.queue_id, Doorbell::SubmissionTail, stride),
+                capabilities.doorbell(self.queue_id, Doorbell::SubmissionTail),
                 tail,
             );
 
@@ -475,7 +477,8 @@ mod linux {
                 }
                 if started.elapsed() > COMMAND_TIMEOUT {
                     return Err(format!(
-                        "command {command_id} on queue {} timed out",
+                        "command {} on queue {} timed out",
+                        command_id.get(),
                         self.queue_id
                     ));
                 }
@@ -506,12 +509,13 @@ mod linux {
             }
             let head = u32::from(self.completion.pop());
             registers.write(
-                doorbell(self.queue_id, Doorbell::CompletionHead, stride),
+                capabilities.doorbell(self.queue_id, Doorbell::CompletionHead),
                 head,
             );
             if done.command_id != command_id || !done.is_success() {
                 return Err(format!(
-                    "command {command_id} failed: code type {}, code {:#x}",
+                    "command {} failed: code type {}, code {:#x}",
+                    command_id.get(),
                     done.status_code_type(),
                     done.status_code()
                 ));
@@ -599,8 +603,7 @@ mod linux {
             ADMIN_COMPLETION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER,
             admin.completion_memory.physical_address,
         );
-        let configuration = enabled_controller_configuration(shape.page_bytes)
-            .ok_or("no configuration for the page")?;
+        let configuration = enabled_controller_configuration(shape.memory_page);
         registers.write(CONTROLLER_CONFIGURATION_REGISTER, configuration);
         registers
             .wait_for_status(ready_timeout, |status| {
@@ -616,13 +619,16 @@ mod linux {
         let device = find_device()?;
         enable_bus_master(&device)?;
         let registers = Registers::map(&device)?;
-        let capabilities = Capabilities(
+        let capabilities = Capabilities::new(
             u64::from(registers.read(CONTROLLER_CAPABILITIES_REGISTER))
                 | u64::from(registers.read(CONTROLLER_CAPABILITIES_REGISTER + 4)) << 32,
         );
-        let _ = writeln!(out, "qemu_driver: {device}, CAP {:#018x}", capabilities.0);
+        let _ = writeln!(
+            out,
+            "qemu_driver: {device}, CAP {:#018x}",
+            capabilities.raw()
+        );
         shape.check_against(capabilities)?;
-        let stride = capabilities.doorbell_stride_exponent();
         let mut admin = QueuePair::new(0, shape)?;
         let configuration = bring_up(&registers, capabilities, &admin, shape)?;
         let _ = writeln!(
@@ -634,7 +640,7 @@ mod linux {
         let mut identifiers = CommandIdentifierSet::<1>::new();
         let identify = DirectMemoryPage::new(shape.page_bytes)?;
         let identify_physical_address = identify.physical_address;
-        admin.execute(&registers, stride, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
             Ok(Command::identify(
                 command_id,
                 CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER,
@@ -642,15 +648,15 @@ mod linux {
                 identify_physical_address,
             ))
         })?;
-        let controller =
-            parse_identify_controller(&identify.bytes()).ok_or("Identify Controller")?;
+        let controller = parse_identify_controller(&identify.bytes())
+            .map_err(|error| format!("Identify Controller: {error}"))?;
         let _ = writeln!(
             out,
             "qemu_driver: namespace identifiers up to {}, transfers up to {} bytes",
             controller.maximum_namespace_id,
             controller.maximum_data_transfer_bytes(capabilities.minimum_page_size_bytes())
         );
-        admin.execute(&registers, stride, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
             Ok(Command::identify(
                 command_id,
                 CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE,
@@ -658,9 +664,10 @@ mod linux {
                 identify_physical_address,
             ))
         })?;
-        let identified = parse_identify_namespace(&identify.bytes()).ok_or("Identify namespace")?;
-        let namespace =
-            Namespace::from_identify(&identified, TRANSFER_BYTES).ok_or("the namespace")?;
+        let identified = parse_identify_namespace(&identify.bytes())
+            .map_err(|error| format!("Identify namespace: {error}"))?;
+        let namespace = Namespace::from_identify(&identified, TRANSFER_BYTES, shape.memory_page)
+            .map_err(|error| format!("the namespace: {error}"))?;
         let _ = writeln!(
             out,
             "qemu_driver: namespace {NAMESPACE_ID}, {} blocks of {} bytes",
@@ -668,30 +675,31 @@ mod linux {
             1u64 << identified.logical_block_size_shift
         );
 
-        let mut input_output = QueuePair::new(1, shape)?;
+        let input_output_queue_id = IoQueueId::new(1).map_err(|error| error.to_string())?;
+        let mut input_output = QueuePair::new(input_output_queue_id.get(), shape)?;
         let completion_physical_address = input_output.completion_memory.physical_address;
         let submission_physical_address = input_output.submission_memory.physical_address;
-        admin.execute(&registers, stride, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
             Ok(Command::create_io_completion_queue(
                 command_id,
-                1,
+                input_output_queue_id,
                 shape.depth,
                 completion_physical_address,
             ))
         })?;
-        admin.execute(&registers, stride, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
             Ok(Command::create_io_submission_queue(
                 command_id,
-                1,
+                input_output_queue_id,
                 shape.depth,
-                1,
+                input_output_queue_id,
                 submission_physical_address,
             ))
         })?;
         transfers(
             out,
             &registers,
-            stride,
+            capabilities,
             &mut input_output,
             &namespace,
             shape,
@@ -716,7 +724,7 @@ mod linux {
     fn transfers(
         out: &mut dyn Write,
         registers: &Registers,
-        stride: u32,
+        capabilities: Capabilities,
         queue: &mut QueuePair,
         namespace: &Namespace,
         shape: Shape,
@@ -732,15 +740,14 @@ mod linux {
                         NAMESPACE_ID,
                         block,
                         data_physical_address,
-                        shape.page_bytes,
                         direction,
                     )
-                    .ok_or_else(|| format!("no transfer command for block {block}"))
+                    .map_err(|error| format!("block {block}: {error}"))
             }
         };
         queue.execute(
             registers,
-            stride,
+            capabilities,
             &mut identifiers,
             transfer(0, Direction::Read),
         )?;
@@ -759,17 +766,17 @@ mod linux {
         data.fill(&written);
         queue.execute(
             registers,
-            stride,
+            capabilities,
             &mut identifiers,
             transfer(1, Direction::Write),
         )?;
-        queue.execute(registers, stride, &mut identifiers, |command_id| {
+        queue.execute(registers, capabilities, &mut identifiers, |command_id| {
             Ok(Command::flush(command_id, NAMESPACE_ID))
         })?;
         data.fill(&[0; TRANSFER_BYTES as usize]);
         queue.execute(
             registers,
-            stride,
+            capabilities,
             &mut identifiers,
             transfer(1, Direction::Read),
         )?;
@@ -787,7 +794,7 @@ mod linux {
             data.fill(&[0; TRANSFER_BYTES as usize]);
             queue.execute(
                 registers,
-                stride,
+                capabilities,
                 &mut identifiers,
                 transfer(0, Direction::Read),
             )?;

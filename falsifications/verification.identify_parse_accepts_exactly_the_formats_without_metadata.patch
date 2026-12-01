@@ -4,17 +4,21 @@ The defect: `parse_identify_namespace` stops reading the Metadata Size of the fo
 namespace formatted with metadata then parses as if each logical block carried only its data, and
 a buffer sized from its shift is too small.
 
-Expected to fail: the harness's `assert_eq!(parsed.is_some(), metadata == 0 && (9..=12).contains(&shift))`.
+Expected to fail: the harness's `assert_eq!(parsed.is_ok(), metadata == 0 && (9..=12).contains(&shift))`.
 
 diff --git a/src/identify.rs b/src/identify.rs
 --- a/src/identify.rs
 +++ b/src/identify.rs
-@@ -18,7 +18,7 @@
- pub fn parse_identify_namespace(data: &[u8]) -> Option<IdentifyNamespace> {
-     let format = selected_format(data)?;
-     let namespace_size = u64::from_le_bytes(data[0..8].try_into().ok()?);
--    if !(9..=12).contains(&format.data_shift) || format.metadata_bytes != 0 {
-+    if !(9..=12).contains(&format.data_shift) {
-         return None;
+@@ -49,12 +49,6 @@ pub fn parse_identify_namespace(data: &[u8]) -> Result<IdentifyNamespace, Identi
+             logical_block_size_shift: format.data_shift,
+         });
      }
-     Some(IdentifyNamespace {
+-    if format.metadata_bytes != 0 {
+-        return Err(IdentifyError::MetadataNotSupported {
+-            metadata_bytes: format.metadata_bytes,
+-            logical_block_size_shift: format.data_shift,
+-        });
+-    }
+     Ok(IdentifyNamespace {
+         size_in_logical_blocks: u64::from_le_bytes(namespace_size),
+         logical_block_size_shift: u32::from(format.data_shift),

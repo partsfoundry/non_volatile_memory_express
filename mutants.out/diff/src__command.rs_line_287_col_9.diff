@@ -1,0 +1,23 @@
+--- src/command.rs
++++ replace Command::delete_io_completion_queue -> Self with Default::default()
+@@ -279,19 +279,17 @@
+     /// let delete = Command::delete_io_completion_queue(CommandId::new(7), IoQueueId::new(1)?);
+     /// let bytes = delete.to_le_bytes();
+     /// assert_eq!(bytes[0], ADMIN_DELETE_IO_COMPLETION_QUEUE);
+     /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+     /// # Ok::<(), AdminQueueIdError>(())
+     /// ```
+     #[must_use]
+     pub fn delete_io_completion_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
+-        let mut command = Self::new(ADMIN_DELETE_IO_COMPLETION_QUEUE, command_id, 0, 0, 0);
+-        command.0[10] = u32::from(queue_id.get());
+-        command
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Read (the NVM command set's I/O read): `blocks` logical blocks starting at `starting_logical_block`, into the
+     /// pages `pages` names. `blocks` is the real count; the wire field is 0-based and this builder
+     /// does the subtraction, so a caller cannot get the off-by-one wrong.
+     ///
+     /// The [`Command`] documentation has an example.
+     ///

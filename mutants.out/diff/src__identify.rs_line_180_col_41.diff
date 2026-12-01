@@ -1,0 +1,21 @@
+--- src/identify.rs
++++ replace >> with << in IdentifyNamespace::blocks_per_transfer
+@@ -172,17 +172,17 @@
+             return Err(NamespaceError::ZeroUnitBytes);
+         }
+         if unit_bytes & (logical_block_bytes - 1) != 0 {
+             return Err(NamespaceError::UnitNotWholeLogicalBlocks {
+                 unit_bytes,
+                 logical_block_bytes,
+             });
+         }
+-        let logical_blocks = unit_bytes >> self.logical_block_size_shift;
++        let logical_blocks = unit_bytes << /* ~ changed by cargo-mutants ~ */ self.logical_block_size_shift;
+         u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
+             unit_bytes,
+             logical_blocks,
+         })
+     }
+ }
+ 
+ /// The two facts a driver needs from the 4096-byte Identify Controller structure (the one

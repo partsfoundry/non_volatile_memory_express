@@ -5,6 +5,31 @@ sentence beside it.
 
 ## Unreleased
 
+- Breaking: `parse_identify_namespace` and `parse_identify_controller` return
+  `Result<_, IdentifyError>`, and `IdentifyNamespace::blocks_per_transfer`, `Namespace::new` and
+  `Namespace::from_identify` return `Result<_, NamespaceError>`, in place of `Option`. Each
+  variant names one cause and carries the values it refused, so a caller can tell a short
+  structure from an unsupported format, and a zero unit from one too large to count.
+- Breaking: `enabled_controller_configuration`, `physical_region_page_pair`,
+  `physical_region_page_list` and `Namespace` take one `PageSize` type. `PageSize::new` builds it
+  for a power of two from 4 KiB to 128 MiB, so the size written to the controller and the size
+  the pointers use cannot drift apart. The pointer builders return
+  `Result<_, PhysicalRegionPageError>` in place of `Option` and no longer panic on a page size.
+- Breaking: `Command` and `Capabilities` keep their fields private. `Command::as_dwords` reads the
+  entry, and `Capabilities::new` and `Capabilities::raw` build and read the register, so a later
+  release can check either without breaking callers.
+- Breaking: `SubmissionQueue`, `CompletionQueue` and `CommandIdentifierSet` no longer derive
+  `Clone` or `Copy`. A copy of a ring or of the identifiers in flight would let two owners hand
+  out the same slot or identifier.
+- Breaking: `CommandId` and `IoQueueId` replace the bare `u16` command and queue identifiers in
+  every builder, `CommandIdentifierSet` and `Completion::command_id`. `IoQueueId::new` refuses 0,
+  the admin pair, with `AdminQueueIdError`.
+- Breaking: `Capabilities::doorbell` replaces the free `doorbell` function and reads the doorbell
+  stride from the register itself, so a caller cannot pass the wrong field.
+- Breaking: `Namespace::transfer_command` takes the command identifier as a `CommandId`, uses the
+  namespace's own page size, and returns `Result<_, TransferCommandError>` in place of `Option`.
+- Breaking: `logical_block_size_shift` and `metadata_size_bytes` are removed. They existed only to
+  recover what the parse refused, and `IdentifyError` now carries it.
 - New: `Command::delete_io_submission_queue` and `Command::delete_io_completion_queue`, with their
   opcodes, so a driver can tear down an I/O queue pair and create it again in fresh memory. A
   successful submission queue deletion completes every command still in that queue (section 5.6).

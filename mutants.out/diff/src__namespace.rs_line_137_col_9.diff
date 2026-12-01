@@ -1,0 +1,21 @@
+--- src/namespace.rs
++++ replace Namespace::page_size -> PageSize with Default::default()
+@@ -129,17 +129,17 @@
+ 
+     /// The logical blocks one transfer unit covers.
+     pub fn blocks_per_transfer(&self) -> u16 {
+         self.blocks_per_transfer
+     }
+ 
+     /// The memory page size the controller was enabled with, which every transfer's pointers use.
+     pub fn page_size(&self) -> PageSize {
+-        self.memory_page
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// **Is `block` a whole transfer unit inside this namespace?** A driver's own bounds check,
+     /// run before a command is built rather than left to the controller's status field, because a
+     /// driver that asks for an LBA past the end learns about it far from where it computed it.
+     ///
+     /// `false` for any `block` whose transfer would run past [`Namespace::capacity_bytes`], and for
+     /// one whose end overflows a `u64`.

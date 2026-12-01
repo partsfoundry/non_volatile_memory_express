@@ -5,22 +5,23 @@
 /// figure 245): the namespace size in logical blocks (Namespace Size (`NSZE`), bytes 0..8) and the
 /// data shift of the logical block address (LBA) format in use (Formatted LBA Size (`FLBAS`) names
 /// one of up to 64 formats; each format's LBA Data Size (`LBADS`) is `1 << shift` bytes per block).
-/// `None` if the structure is shorter than the fields it must carry, selects a format past the
-/// ones it lists, describes a block size outside the 512 bytes to 4 KiB the crate supports
-/// (`LBADS` below 9 is the specification's "unsupported" marker, and the crate does not support
-/// blocks larger than 4 KiB), or selects a format with metadata.
 ///
-/// The crate does not support metadata, so a format whose Metadata Size (`MS`) is not 0 is refused
-/// whichever way `FLBAS` bit 4 says it travels. With the bit set, each block on the wire is its data
-/// followed by `MS` metadata bytes, and a buffer sized from the data shift is too small. With it
-/// clear, the controller moves the metadata through the command's Metadata Pointer, which
-/// [`crate::Command::read`] and [`crate::Command::write`] leave at 0. [`metadata_size_bytes`]
-/// reports the size a refusal saw.
+/// # Errors
+///
+/// - [`IdentifyError::Truncated`] when the structure is shorter than the 384 bytes that reach the
+///   end of the format table.
+/// - [`IdentifyError::FormatIndexOutOfRange`] when `FLBAS` selects a format past the ones the
+///   structure lists.
+/// - [`IdentifyError::UnsupportedLogicalBlockSize`] when the format in use has blocks outside the
+///   512 bytes to 4 KiB the crate supports (`LBADS` below 9 is the specification's "unsupported"
+///   marker, and the crate does not support blocks larger than 4 KiB).
+/// - [`IdentifyError::MetadataNotSupported`] when the format in use carries metadata, which the
+///   crate does not support.
 ///
 /// # Examples
 ///
 /// ```
-/// use non_volatile_memory_express::parse_identify_namespace;
+/// use non_volatile_memory_express::{IdentifyError, parse_identify_namespace};
 ///
 /// // The structure Identify wrote for a namespace of 2^20 blocks, formatted with format 1 of two:
 /// // format 0 has 512-byte blocks and format 1 has 4096-byte blocks, neither with metadata.
@@ -35,62 +36,43 @@
 /// assert_eq!(namespace.logical_block_size_shift, 12);
 /// assert_eq!(namespace.capacity_bytes(), 4 << 30);
 ///
-/// // A structure cut short of the format table is refused.
-/// assert!(parse_identify_namespace(&structure[..200]).is_none());
+/// // A structure cut short of the format table is refused, and says how short it is.
+/// let error = parse_identify_namespace(&structure[..200]).unwrap_err();
+/// assert!(matches!(error, IdentifyError::Truncated { length_bytes: 200, .. }));
 /// ```
-pub fn parse_identify_namespace(data: &[u8]) -> Option<IdentifyNamespace> {
+pub fn parse_identify_namespace(data: &[u8]) -> Result<IdentifyNamespace, IdentifyError> {
     let format = selected_format(data)?;
-    let namespace_size = u64::from_le_bytes(data[0..8].try_into().ok()?);
-    if !(9..=12).contains(&format.data_shift) || format.metadata_bytes != 0 {
-        return None;
+    let mut namespace_size = [0u8; 8];
+    namespace_size.copy_from_slice(&data[0..8]);
+    if !(9..=12).contains(&format.data_shift) {
+        return Err(IdentifyError::UnsupportedLogicalBlockSize {
+            logical_block_size_shift: format.data_shift,
+        });
     }
-    Some(IdentifyNamespace {
-        size_in_logical_blocks: namespace_size,
+    if format.metadata_bytes != 0 {
+        return Err(IdentifyError::MetadataNotSupported {
+            metadata_bytes: format.metadata_bytes,
+            logical_block_size_shift: format.data_shift,
+        });
+    }
+    Ok(IdentifyNamespace {
+        size_in_logical_blocks: u64::from_le_bytes(namespace_size),
         logical_block_size_shift: u32::from(format.data_shift),
     })
 }
 
-/// **The LBA data shift the namespace is formatted with, whatever it is**: the same `LBADS`
-/// (LBA Data Size, bits 23:16 of the LBA Format Data Structure in the NVM Command Set
-/// Specification 1.3) byte [`parse_identify_namespace`] reads, before that function's bounds refuse
-/// it. `None` when the structure is too short to carry the format table or selects a format past
-/// the ones it lists, since then no entry describes the format in use.
-///
-/// It exists so a refusal can say what it refused: a caller that meets a namespace the parse
-/// declines can report the block size it was formatted with.
-pub fn logical_block_size_shift(data: &[u8]) -> Option<u8> {
-    Some(selected_format(data)?.data_shift)
-}
+/// The bytes a structure must hold for [`parse_identify_namespace`] to read it: through the end of
+/// the 64-entry format table.
+const IDENTIFY_NAMESPACE_BYTES_READ: usize = 384;
 
-/// **The metadata bytes per logical block of the format in use, whatever they are**: the Metadata
-/// Size (`MS`, bits 15:00 of the LBA Format Data Structure in the NVM Command Set Specification
-/// 1.1, figure 116) of the format that `FLBAS` selects, which [`parse_identify_namespace`] refuses
-/// unless it is 0. `None` when [`logical_block_size_shift`] is.
-///
-/// It exists for the reason [`logical_block_size_shift`] does: a namespace refused for its metadata
-/// says so, rather than reporting a data size the parse would otherwise accept.
-///
-/// # Examples
-///
-/// ```
-/// use non_volatile_memory_express::{metadata_size_bytes, parse_identify_namespace};
-///
-/// let mut structure = [0u8; 4096];
-/// structure[26] = 0x10; // FLBAS: format 0, metadata at the end of each block
-/// structure[128..130].copy_from_slice(&8u16.to_le_bytes()); // format 0: 8 metadata bytes
-/// structure[130] = 9; // format 0: 512 data bytes
-/// assert_eq!(parse_identify_namespace(&structure), None);
-/// assert_eq!(metadata_size_bytes(&structure), Some(8));
-/// ```
-#[doc(alias = "MS")]
-pub fn metadata_size_bytes(data: &[u8]) -> Option<u16> {
-    Some(selected_format(data)?.metadata_bytes)
-}
+/// The bytes a structure must hold for [`parse_identify_controller`] to read it: through the end of
+/// the Number of Namespaces.
+const IDENTIFY_CONTROLLER_BYTES_READ: usize = 520;
 
 /// The two fields of the LBA format in use, read from its 4-byte entry at `128 + 4 * index`: `MS`
-/// in bytes 0 and 1, little-endian, and `LBADS` in byte 2. `None` if the structure is shorter than
-/// the 384 bytes that reach the end of the format table, or if the index is greater than Number of
-/// LBA Formats (`NLBAF`, byte 25, 0-based).
+/// in bytes 0 and 1, little-endian, and `LBADS` in byte 2. Refused if the structure is shorter
+/// than the 384 bytes that reach the end of the format table, or if the index is greater than
+/// Number of LBA Formats (`NLBAF`, byte 25, 0-based).
 ///
 /// The index is `FLBAS` bits 3:0, Format Index Lower (`FIDXL`), with bits 6:5, Format Index Upper
 /// (`FIDXU`), above them (NVM Command Set Specification 1.1, figure 114). The specification tells
@@ -98,9 +80,12 @@ pub fn metadata_size_bytes(data: &[u8]) -> Option<u16> {
 /// plus Number of Unique Attribute LBA Formats (`NULBAF`, byte 82, 1-based), as section 5.5 adds
 /// them. An index past `NLBAF` is refused even when `NULBAF` covers it, because figure 176
 /// associates the table in this structure with the formats `NLBAF` counts only.
-fn selected_format(data: &[u8]) -> Option<LogicalBlockFormat> {
-    if data.len() < 384 {
-        return None;
+fn selected_format(data: &[u8]) -> Result<LogicalBlockFormat, IdentifyError> {
+    if data.len() < IDENTIFY_NAMESPACE_BYTES_READ {
+        return Err(IdentifyError::Truncated {
+            length_bytes: data.len(),
+            needed_bytes: IDENTIFY_NAMESPACE_BYTES_READ,
+        });
     }
     let (flbas, last_index) = (data[26], data[25]);
     let total_formats = u16::from(last_index) + 1 + u16::from(data[82]);
@@ -111,10 +96,10 @@ fn selected_format(data: &[u8]) -> Option<LogicalBlockFormat> {
     };
     let index = flbas & 0xf | upper << 4;
     if index > last_index {
-        return None;
+        return Err(IdentifyError::FormatIndexOutOfRange { index, last_index });
     }
     let entry = 128 + 4 * usize::from(index);
-    Some(LogicalBlockFormat {
+    Ok(LogicalBlockFormat {
         metadata_bytes: u16::from_le_bytes([data[entry], data[entry + 1]]),
         data_shift: data[entry + 2],
     })
@@ -150,38 +135,64 @@ impl IdentifyNamespace {
     pub fn capacity_bytes(&self) -> u64 {
         self.size_in_logical_blocks << self.logical_block_size_shift
     }
-    /// How many logical blocks one `unit_bytes`-byte transfer covers, always at least 1. `None` if
-    /// `unit_bytes` is zero, is not a whole number of logical blocks (the bounds of
-    /// [`parse_identify_namespace`] make that impossible for a unit that is a multiple of 4096
-    /// bytes), or covers more than the 65535 logical blocks a `u16`
-    /// count holds (a unit of 65536 blocks or more, which would otherwise wrap to a count of 0 that
-    /// [`crate::Command::read`] and [`crate::Command::write`] refuse).
+    /// How many logical blocks one `unit_bytes`-byte transfer covers, always at least 1.
+    ///
+    /// # Errors
+    ///
+    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_bytes` is 0.
+    /// - [`NamespaceError::UnitNotWholeLogicalBlocks`] when `unit_bytes` is not a whole number of
+    ///   logical blocks (the bounds of [`parse_identify_namespace`] make that impossible for a
+    ///   unit that is a multiple of 4096 bytes).
+    /// - [`NamespaceError::TooManyLogicalBlocks`] when the unit covers more than the 65535 logical
+    ///   blocks a `u16` count holds (a unit of 65536 blocks or more, which would otherwise wrap to
+    ///   a count of 0 that [`crate::Command::read`] and [`crate::Command::write`] refuse).
     ///
     /// # Examples
     ///
     /// ```
-    /// use non_volatile_memory_express::{IdentifyNamespace, parse_identify_namespace};
+    /// use non_volatile_memory_express::{IdentifyNamespace, NamespaceError, parse_identify_namespace};
     ///
     /// let mut structure = [0u8; 4096];
     /// structure[130] = 9; // format 0, the one in use, has 512-byte logical blocks
     /// let namespace: IdentifyNamespace = parse_identify_namespace(&structure).unwrap();
-    /// assert_eq!(namespace.blocks_per_transfer(4096), Some(8));
-    /// assert_eq!(namespace.blocks_per_transfer(65_535 * 512), Some(65_535));
-    /// assert_eq!(namespace.blocks_per_transfer(65_536 * 512), None); // too many to count
-    /// assert_eq!(namespace.blocks_per_transfer(1000), None); // not a whole number of blocks
+    /// assert_eq!(namespace.blocks_per_transfer(4096), Ok(8));
+    /// assert_eq!(namespace.blocks_per_transfer(65_535 * 512), Ok(65_535));
+    /// assert!(matches!(
+    ///     namespace.blocks_per_transfer(65_536 * 512),
+    ///     Err(NamespaceError::TooManyLogicalBlocks { logical_blocks: 65_536, .. })
+    /// ));
+    /// assert!(matches!(
+    ///     namespace.blocks_per_transfer(1000),
+    ///     Err(NamespaceError::UnitNotWholeLogicalBlocks { logical_block_bytes: 512, .. })
+    /// ));
     /// ```
-    pub fn blocks_per_transfer(&self, unit_bytes: u64) -> Option<u16> {
-        if unit_bytes == 0 || unit_bytes & ((1 << self.logical_block_size_shift) - 1) != 0 {
-            return None;
+    pub fn blocks_per_transfer(&self, unit_bytes: u64) -> Result<u16, NamespaceError> {
+        let logical_block_bytes = 1u64 << self.logical_block_size_shift;
+        if unit_bytes == 0 {
+            return Err(NamespaceError::ZeroUnitBytes);
         }
-        u16::try_from(unit_bytes >> self.logical_block_size_shift).ok()
+        if unit_bytes & (logical_block_bytes - 1) != 0 {
+            return Err(NamespaceError::UnitNotWholeLogicalBlocks {
+                unit_bytes,
+                logical_block_bytes,
+            });
+        }
+        let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+        u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
+            unit_bytes,
+            logical_blocks,
+        })
     }
 }
 
 /// The two facts a driver needs from the 4096-byte Identify Controller structure (the one
 /// [`crate::CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER`] selects): the Maximum Data Transfer Size (`MDTS`, byte 77) and the Number of Namespaces (`NN`, bytes 516
-/// to 519). `None` only if the structure is shorter than the 520 bytes that reach the last of
-/// them; every value the controller may write in them is accepted, since each has a meaning.
+/// to 519). Every value the controller may write in them is accepted, since each has a meaning.
+///
+/// # Errors
+///
+/// [`IdentifyError::Truncated`] when the structure is shorter than the 520 bytes that reach the
+/// last of them, the only refusal.
 ///
 /// # Examples
 ///
@@ -195,11 +206,18 @@ impl IdentifyNamespace {
 /// assert_eq!(controller.maximum_data_transfer_bytes(4096), 128 * 1024);
 /// assert_eq!(controller.maximum_namespace_id, 4);
 /// ```
-pub fn parse_identify_controller(data: &[u8]) -> Option<IdentifyController> {
-    let number_of_namespaces = data.get(516..520)?;
-    Some(IdentifyController {
+pub fn parse_identify_controller(data: &[u8]) -> Result<IdentifyController, IdentifyError> {
+    if data.len() < IDENTIFY_CONTROLLER_BYTES_READ {
+        return Err(IdentifyError::Truncated {
+            length_bytes: data.len(),
+            needed_bytes: IDENTIFY_CONTROLLER_BYTES_READ,
+        });
+    }
+    let mut number_of_namespaces = [0u8; 4];
+    number_of_namespaces.copy_from_slice(&data[516..520]);
+    Ok(IdentifyController {
         maximum_data_transfer_page_shift: data[77],
-        maximum_namespace_id: u32::from_le_bytes(number_of_namespaces.try_into().ok()?),
+        maximum_namespace_id: u32::from_le_bytes(number_of_namespaces),
     })
 }
 
@@ -239,9 +257,209 @@ impl IdentifyController {
     }
 }
 
+/// **Why an Identify structure was refused**, by [`parse_identify_namespace`] or
+/// [`parse_identify_controller`]. Each variant carries what the structure held, so a caller can
+/// report it.
+///
+/// # Examples
+///
+/// ```
+/// use non_volatile_memory_express::{IdentifyError, parse_identify_namespace};
+///
+/// // A format with 8 metadata bytes at the end of each block is refused, and says so.
+/// let mut structure = [0u8; 4096];
+/// structure[26] = 0x10; // FLBAS: format 0, metadata at the end of each block
+/// structure[128..130].copy_from_slice(&8u16.to_le_bytes()); // format 0: 8 metadata bytes
+/// structure[130] = 9; // format 0: 512 data bytes
+/// let error = parse_identify_namespace(&structure).unwrap_err();
+/// assert!(matches!(error, IdentifyError::MetadataNotSupported { metadata_bytes: 8, .. }));
+/// assert_eq!(
+///     error.to_string(),
+///     "the namespace is formatted with 8 metadata bytes per logical block of shift 9, and \
+///      metadata is not supported"
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum IdentifyError {
+    /// The structure is shorter than the fields the parse reads.
+    #[non_exhaustive]
+    Truncated {
+        /// The length of the structure the caller passed, in bytes.
+        length_bytes: usize,
+        /// The bytes the parse reads, from the start of the structure.
+        needed_bytes: usize,
+    },
+    /// Formatted LBA Size (`FLBAS`) selects a format past the last one Number of LBA Formats
+    /// (`NLBAF`) lists.
+    #[doc(alias = "FLBAS")]
+    #[doc(alias = "NLBAF")]
+    #[non_exhaustive]
+    FormatIndexOutOfRange {
+        /// The format index `FLBAS` selects.
+        index: u8,
+        /// The last format the structure lists, `NLBAF`, counted from 0.
+        last_index: u8,
+    },
+    /// The format in use has logical blocks outside the 512 bytes to 4 KiB the crate supports.
+    #[doc(alias = "LBADS")]
+    #[non_exhaustive]
+    UnsupportedLogicalBlockSize {
+        /// The format's LBA Data Size (`LBADS`): `1 << logical_block_size_shift` bytes per logical
+        /// block, and below 9 the specification's "unsupported" marker.
+        logical_block_size_shift: u8,
+    },
+    /// The format in use carries metadata with each logical block, which the crate does not
+    /// support. A format whose Metadata Size (`MS`) is not 0 is refused whichever way `FLBAS` bit
+    /// 4 says it travels. With the bit set, each block on the wire is its data followed by `MS`
+    /// metadata bytes, and a buffer sized from the data shift is too small. With it clear, the
+    /// controller moves the metadata through the command's Metadata Pointer, which
+    /// [`crate::Command::read`] and [`crate::Command::write`] leave at 0.
+    #[doc(alias = "MS")]
+    #[non_exhaustive]
+    MetadataNotSupported {
+        /// The format's Metadata Size (`MS`), in bytes per logical block; never 0.
+        metadata_bytes: u16,
+        /// The format's LBA Data Size (`LBADS`), as in
+        /// [`IdentifyError::UnsupportedLogicalBlockSize`].
+        logical_block_size_shift: u8,
+    },
+}
+
+impl core::fmt::Display for IdentifyError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            IdentifyError::Truncated {
+                length_bytes,
+                needed_bytes,
+            } => write!(
+                formatter,
+                "the identify structure is {length_bytes} bytes, and the parse reads {needed_bytes}"
+            ),
+            IdentifyError::FormatIndexOutOfRange { index, last_index } => write!(
+                formatter,
+                "the namespace selects logical block format {index}, past the last listed format {last_index}"
+            ),
+            IdentifyError::UnsupportedLogicalBlockSize {
+                logical_block_size_shift,
+            } => write!(
+                formatter,
+                "the namespace is formatted with a logical block size shift of {logical_block_size_shift}, outside 9 to 12"
+            ),
+            IdentifyError::MetadataNotSupported {
+                metadata_bytes,
+                logical_block_size_shift,
+            } => write!(
+                formatter,
+                "the namespace is formatted with {metadata_bytes} metadata bytes per logical block of shift {logical_block_size_shift}, and metadata is not supported"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for IdentifyError {}
+
+/// **Why a transfer unit or a namespace was refused**, by
+/// [`IdentifyNamespace::blocks_per_transfer`], [`crate::Namespace::new`] or
+/// [`crate::Namespace::from_identify`]. Each variant with fields carries the values it refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NamespaceError {
+    /// The transfer unit is 0 bytes.
+    ZeroUnitBytes,
+    /// The transfer unit covers 0 logical blocks.
+    ZeroBlocksPerTransfer,
+    /// The transfer unit is not a whole number of the namespace's logical blocks.
+    #[non_exhaustive]
+    UnitNotWholeLogicalBlocks {
+        /// The transfer unit, in bytes.
+        unit_bytes: u64,
+        /// The namespace's logical block size, in bytes.
+        logical_block_bytes: u64,
+    },
+    /// The transfer unit is not a whole multiple of the logical blocks it is said to cover, so it
+    /// names no logical block size.
+    #[non_exhaustive]
+    UnitNotDivisible {
+        /// The transfer unit, in bytes.
+        unit_bytes: u64,
+        /// The logical blocks the caller said one unit covers.
+        blocks_per_transfer: u16,
+    },
+    /// The transfer unit covers more logical blocks than the 65535 a command's `u16` count holds.
+    #[non_exhaustive]
+    TooManyLogicalBlocks {
+        /// The transfer unit, in bytes.
+        unit_bytes: u64,
+        /// The logical blocks it covers.
+        logical_blocks: u64,
+    },
+    /// The namespace's capacity in bytes is too large for a `u64`.
+    #[non_exhaustive]
+    CapacityOverflow {
+        /// The namespace's size in logical blocks.
+        size_in_logical_blocks: u64,
+        /// `1 << logical_block_size_shift` bytes per logical block.
+        logical_block_size_shift: u32,
+    },
+}
+
+impl core::fmt::Display for NamespaceError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match *self {
+            NamespaceError::ZeroUnitBytes => write!(formatter, "the transfer unit is 0 bytes"),
+            NamespaceError::ZeroBlocksPerTransfer => {
+                write!(formatter, "the transfer unit covers 0 logical blocks")
+            }
+            NamespaceError::UnitNotWholeLogicalBlocks {
+                unit_bytes,
+                logical_block_bytes,
+            } => write!(
+                formatter,
+                "a transfer unit of {unit_bytes} bytes is not a whole number of {logical_block_bytes}-byte logical blocks"
+            ),
+            NamespaceError::UnitNotDivisible {
+                unit_bytes,
+                blocks_per_transfer,
+            } => write!(
+                formatter,
+                "a transfer unit of {unit_bytes} bytes does not divide into {blocks_per_transfer} logical blocks"
+            ),
+            NamespaceError::TooManyLogicalBlocks {
+                unit_bytes,
+                logical_blocks,
+            } => write!(
+                formatter,
+                "a transfer unit of {unit_bytes} bytes covers {logical_blocks} logical blocks, more than a command counts"
+            ),
+            NamespaceError::CapacityOverflow {
+                size_in_logical_blocks,
+                logical_block_size_shift,
+            } => write!(
+                formatter,
+                "{size_in_logical_blocks} logical blocks of shift {logical_block_size_shift} overflow a byte count"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for NamespaceError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The data shift of the format in use, read past the parse's bounds, as a refusal reports it.
+    fn selected_shift(data: &[u8]) -> Option<u8> {
+        selected_format(data).ok().map(|format| format.data_shift)
+    }
+
+    /// The metadata size of the format in use, read past the parse's bounds.
+    fn selected_metadata_bytes(data: &[u8]) -> Option<u16> {
+        selected_format(data)
+            .ok()
+            .map(|format| format.metadata_bytes)
+    }
 
     #[test]
     fn identify_namespace_yields_size_and_shift() {
@@ -253,11 +471,135 @@ mod tests {
         assert_eq!(id.size_in_logical_blocks, 0x4000);
         assert_eq!(id.logical_block_size_shift, 9);
         assert_eq!(id.capacity_bytes(), 0x4000 * 512);
-        assert_eq!(id.blocks_per_transfer(4096), Some(8));
+        assert_eq!(id.blocks_per_transfer(4096), Ok(8));
 
         data[130] = 13; // an LBA format this driver cannot serve
-        assert!(parse_identify_namespace(&data).is_none());
-        assert!(parse_identify_namespace(&[0u8; 100]).is_none(), "truncated");
+        assert!(parse_identify_namespace(&data).is_err());
+        assert!(parse_identify_namespace(&[0u8; 100]).is_err(), "truncated");
+    }
+
+    /// Each cause of a refusal is its own variant, carrying what the structure held: a short
+    /// structure, a format index past `NLBAF`, a block size outside 9 to 12 on either side, and a
+    /// format with metadata, which is refused only after its block size is in bounds.
+    #[test]
+    fn each_refusal_of_a_namespace_names_its_cause() {
+        let mut data = [0u8; 4096];
+        data[130] = 9;
+        assert_eq!(
+            parse_identify_namespace(&data[..383]),
+            Err(IdentifyError::Truncated {
+                length_bytes: 383,
+                needed_bytes: 384
+            })
+        );
+        data[26] = 2; // FLBAS: format 2 of one
+        assert_eq!(
+            parse_identify_namespace(&data),
+            Err(IdentifyError::FormatIndexOutOfRange {
+                index: 2,
+                last_index: 0
+            })
+        );
+        data[26] = 0;
+        for shift in [0, 8, 13, 255] {
+            data[130] = shift;
+            assert_eq!(
+                parse_identify_namespace(&data),
+                Err(IdentifyError::UnsupportedLogicalBlockSize {
+                    logical_block_size_shift: shift
+                })
+            );
+        }
+        data[128] = 16; // 16 metadata bytes, with the 8192-byte blocks still in place
+        assert_eq!(
+            parse_identify_namespace(&data),
+            Err(IdentifyError::UnsupportedLogicalBlockSize {
+                logical_block_size_shift: 255
+            })
+        );
+        data[130] = 12;
+        assert_eq!(
+            parse_identify_namespace(&data),
+            Err(IdentifyError::MetadataNotSupported {
+                metadata_bytes: 16,
+                logical_block_size_shift: 12
+            })
+        );
+    }
+
+    /// Every refusal prints in lower case, with the values it carries.
+    #[test]
+    fn each_refusal_prints_what_it_refused() {
+        extern crate std;
+        use std::string::ToString;
+        let cases: [(&dyn core::error::Error, &str); 10] = [
+            (
+                &IdentifyError::Truncated {
+                    length_bytes: 3,
+                    needed_bytes: 384,
+                },
+                "the identify structure is 3 bytes, and the parse reads 384",
+            ),
+            (
+                &IdentifyError::FormatIndexOutOfRange {
+                    index: 5,
+                    last_index: 1,
+                },
+                "the namespace selects logical block format 5, past the last listed format 1",
+            ),
+            (
+                &IdentifyError::UnsupportedLogicalBlockSize {
+                    logical_block_size_shift: 13,
+                },
+                "the namespace is formatted with a logical block size shift of 13, outside 9 to 12",
+            ),
+            (
+                &IdentifyError::MetadataNotSupported {
+                    metadata_bytes: 8,
+                    logical_block_size_shift: 9,
+                },
+                "the namespace is formatted with 8 metadata bytes per logical block of shift 9, and metadata is not supported",
+            ),
+            (
+                &NamespaceError::ZeroUnitBytes,
+                "the transfer unit is 0 bytes",
+            ),
+            (
+                &NamespaceError::ZeroBlocksPerTransfer,
+                "the transfer unit covers 0 logical blocks",
+            ),
+            (
+                &NamespaceError::UnitNotWholeLogicalBlocks {
+                    unit_bytes: 1000,
+                    logical_block_bytes: 512,
+                },
+                "a transfer unit of 1000 bytes is not a whole number of 512-byte logical blocks",
+            ),
+            (
+                &NamespaceError::UnitNotDivisible {
+                    unit_bytes: 4096,
+                    blocks_per_transfer: 3,
+                },
+                "a transfer unit of 4096 bytes does not divide into 3 logical blocks",
+            ),
+            (
+                &NamespaceError::TooManyLogicalBlocks {
+                    unit_bytes: 1 << 25,
+                    logical_blocks: 65_536,
+                },
+                "a transfer unit of 33554432 bytes covers 65536 logical blocks, more than a command counts",
+            ),
+            (
+                &NamespaceError::CapacityOverflow {
+                    size_in_logical_blocks: 7,
+                    logical_block_size_shift: 9,
+                },
+                "7 logical blocks of shift 9 overflow a byte count",
+            ),
+        ];
+        for (error, message) in cases {
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     /// A refused format still says what it was, which is what lets a caller print "8192-byte
@@ -270,9 +612,13 @@ mod tests {
         data[26] = 1; // FLBAS: format 1
         data[130] = 9; // format 0: 512 bytes, not the one in use
         data[134] = 13; // format 1: 8192 bytes
-        assert!(parse_identify_namespace(&data).is_none());
-        assert_eq!(logical_block_size_shift(&data), Some(13));
-        assert_eq!(logical_block_size_shift(&[0u8; 383]), None);
+        assert_eq!(
+            parse_identify_namespace(&data),
+            Err(IdentifyError::UnsupportedLogicalBlockSize {
+                logical_block_size_shift: 13
+            })
+        );
+        assert_eq!(selected_shift(&[0u8; 383]), None);
     }
 
     /// The shift is read at `128 + 4 * index + 2` for every index `FLBAS` can name, from a
@@ -290,16 +636,12 @@ mod tests {
             let upper = format_index >> 4;
             data[26] = format_index & 0xf | upper << 5 | 0x90;
             assert_eq!(
-                logical_block_size_shift(&data),
+                selected_shift(&data),
                 Some(20 + format_index),
                 "format_index {format_index}"
             );
         }
-        assert_eq!(
-            logical_block_size_shift(&[0u8; 384]),
-            Some(0),
-            "384 bytes is enough"
-        );
+        assert_eq!(selected_shift(&[0u8; 384]), Some(0), "384 bytes is enough");
     }
 
     /// With 16 formats or fewer in total, `NLBAF` + 1 plus `NULBAF`, bits 6:5 of `FLBAS` are
@@ -313,21 +655,17 @@ mod tests {
         }
         data[26] = 0x61; // FIDXU 3, FIDXL 1
         data[25] = 15; // NLBAF: 16 formats
-        assert_eq!(
-            logical_block_size_shift(&data),
-            Some(21),
-            "16 formats: format 1"
-        );
+        assert_eq!(selected_shift(&data), Some(21), "16 formats: format 1");
         data[82] = 1; // NULBAF: one more, 17 in total
         assert_eq!(
-            logical_block_size_shift(&data),
+            selected_shift(&data),
             None,
             "17 formats: format 49, past NLBAF"
         );
         data[25] = 49;
-        assert_eq!(logical_block_size_shift(&data), Some(69), "format 49");
+        assert_eq!(selected_shift(&data), Some(69), "format 49");
         data[82] = 0;
-        assert_eq!(logical_block_size_shift(&data), Some(69), "50 formats");
+        assert_eq!(selected_shift(&data), Some(69), "50 formats");
     }
 
     /// An index greater than `NLBAF` names no format this structure lists, so every reader
@@ -340,17 +678,17 @@ mod tests {
         data[128 + 4 * 3 + 2] = 12; // format 3: 4096 bytes
         data[26] = 3; // FLBAS: format 3
         data[25] = 2; // NLBAF: formats 0 to 2
-        assert_eq!(parse_identify_namespace(&data), None);
-        assert_eq!(logical_block_size_shift(&data), None);
-        assert_eq!(metadata_size_bytes(&data), None);
+        assert!(parse_identify_namespace(&data).is_err());
+        assert_eq!(selected_shift(&data), None);
+        assert_eq!(selected_metadata_bytes(&data), None);
         data[25] = 3; // NLBAF: formats 0 to 3
         assert_eq!(
             parse_identify_namespace(&data).map(|id| id.logical_block_size_shift),
-            Some(12)
+            Ok(12)
         );
         data[82] = 4; // NULBAF does not stretch the list this structure carries
         data[25] = 2;
-        assert_eq!(parse_identify_namespace(&data), None);
+        assert!(parse_identify_namespace(&data).is_err());
     }
 
     /// A format with metadata is refused in both of the ways it can travel: at the end of each
@@ -363,27 +701,22 @@ mod tests {
         data[0..8].copy_from_slice(&16u64.to_le_bytes());
         data[130] = 9; // format 0: 512 data bytes
         data[26] = 0x10; // FLBAS: format 0, bit 4 set, and no metadata
-        assert!(parse_identify_namespace(&data).is_some(), "bit 4 alone");
-        assert_eq!(metadata_size_bytes(&data), Some(0));
+        assert!(parse_identify_namespace(&data).is_ok(), "bit 4 alone");
+        assert_eq!(selected_metadata_bytes(&data), Some(0));
 
         for metadata in [1u16, 8, 64, 0x100, u16::MAX] {
             data[128..130].copy_from_slice(&metadata.to_le_bytes());
             for flbas in [0x00, 0x10] {
                 data[26] = flbas;
-                assert_eq!(
-                    parse_identify_namespace(&data),
-                    None,
+                assert!(
+                    parse_identify_namespace(&data).is_err(),
                     "MS {metadata}, FLBAS {flbas:#x}"
                 );
-                assert_eq!(metadata_size_bytes(&data), Some(metadata));
-                assert_eq!(
-                    logical_block_size_shift(&data),
-                    Some(9),
-                    "the data shift still reads"
-                );
+                assert_eq!(selected_metadata_bytes(&data), Some(metadata));
+                assert_eq!(selected_shift(&data), Some(9), "the data shift still reads");
             }
         }
-        assert_eq!(metadata_size_bytes(&[0u8; 383]), None);
+        assert_eq!(selected_metadata_bytes(&[0u8; 383]), None);
     }
 
     /// The metadata size is read from the format `FLBAS` selects, never from format 0: a format
@@ -398,16 +731,16 @@ mod tests {
         data[128..130].copy_from_slice(&8u16.to_le_bytes()); // format 0: metadata, not in use
         data[130] = 9;
         data[134] = 12; // format 1: 4096 data bytes, no metadata
-        assert_eq!(metadata_size_bytes(&data), Some(0));
+        assert_eq!(selected_metadata_bytes(&data), Some(0));
         assert_eq!(
             parse_identify_namespace(&data).map(|id| id.logical_block_size_shift),
-            Some(12)
+            Ok(12)
         );
 
         data[128..130].copy_from_slice(&[0, 0]);
         data[132..134].copy_from_slice(&16u16.to_le_bytes()); // format 1: 16 metadata bytes
-        assert_eq!(metadata_size_bytes(&data), Some(16));
-        assert_eq!(parse_identify_namespace(&data), None);
+        assert_eq!(selected_metadata_bytes(&data), Some(16));
+        assert!(parse_identify_namespace(&data).is_err());
     }
 
     #[test]
@@ -419,11 +752,11 @@ mod tests {
         data[26] = 0;
         data[130] = 9;
         assert!(
-            parse_identify_namespace(&data).is_some(),
+            parse_identify_namespace(&data).is_ok(),
             "384 bytes is documented as enough"
         );
         assert!(
-            parse_identify_namespace(&data[..383]).is_none(),
+            parse_identify_namespace(&data[..383]).is_err(),
             "one byte short of the documented minimum must be refused"
         );
     }
@@ -460,13 +793,13 @@ mod tests {
         };
         assert_eq!(
             id.blocks_per_transfer(0),
-            None,
+            Err(NamespaceError::ZeroUnitBytes),
             "a zero unit is refused even though 0 & anything is 0"
         );
         // 1536 = 3 * 512, so the correct mask (511) says it divides evenly. The `+1` mutant's
         // mask (513) and the `/1` mutant's mask (512) both share bit 9 with 1536 and would
         // wrongly refuse it.
-        assert_eq!(id.blocks_per_transfer(1536), Some(3));
+        assert_eq!(id.blocks_per_transfer(1536), Ok(3));
     }
 
     /// The count is a `u16`, so a unit of 65536 logical blocks or more is refused rather than
@@ -483,19 +816,18 @@ mod tests {
             let block = 1u64 << shift;
             assert_eq!(
                 id.blocks_per_transfer(u64::from(u16::MAX) * block),
-                Some(u16::MAX)
+                Ok(u16::MAX)
             );
-            assert_eq!(
-                id.blocks_per_transfer(65_536 * block),
-                None,
-                "shift {shift}"
-            );
-            assert_eq!(
-                id.blocks_per_transfer(65_537 * block),
-                None,
-                "shift {shift}"
-            );
-            assert_eq!(id.blocks_per_transfer(!(block - 1)), None);
+            for logical_blocks in [65_536, 65_537, u64::MAX >> shift] {
+                assert_eq!(
+                    id.blocks_per_transfer(logical_blocks << shift),
+                    Err(NamespaceError::TooManyLogicalBlocks {
+                        unit_bytes: logical_blocks << shift,
+                        logical_blocks
+                    }),
+                    "shift {shift}"
+                );
+            }
         }
     }
 
@@ -511,9 +843,21 @@ mod tests {
         let controller = parse_identify_controller(&data).unwrap();
         assert_eq!(controller.maximum_data_transfer_page_shift, 3);
         assert_eq!(controller.maximum_namespace_id, 0x0102_0304);
-        assert_eq!(parse_identify_controller(&data[..520]), Some(controller));
-        assert_eq!(parse_identify_controller(&data[..519]), None, "truncated");
-        assert_eq!(parse_identify_controller(&[]), None);
+        assert_eq!(parse_identify_controller(&data[..520]), Ok(controller));
+        assert_eq!(
+            parse_identify_controller(&data[..519]),
+            Err(IdentifyError::Truncated {
+                length_bytes: 519,
+                needed_bytes: 520
+            })
+        );
+        assert_eq!(
+            parse_identify_controller(&[]),
+            Err(IdentifyError::Truncated {
+                length_bytes: 0,
+                needed_bytes: 520
+            })
+        );
     }
 
     /// `MDTS` counts minimum pages as a power of two; 0 states no limit, and a limit beyond a

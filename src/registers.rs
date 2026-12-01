@@ -26,7 +26,7 @@ pub const ADMIN_SUBMISSION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER: u64 = 0x28;
 #[doc(alias = "ACQ")]
 pub const ADMIN_COMPLETION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER: u64 = 0x30;
 /// The first doorbell. Doorbell N is at `FIRST_DOORBELL_REGISTER + N * (4 << CAP.DSTRD)`; see
-/// [`crate::doorbell`].
+/// [`crate::Capabilities::doorbell`].
 pub const FIRST_DOORBELL_REGISTER: u64 = 0x1000;
 
 /// Controller Status bit 0 (`CSTS.RDY`): the controller has come up (after the enable bit of

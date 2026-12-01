@@ -1,0 +1,31 @@
+--- src/command.rs
++++ replace Command::create_io_completion_queue -> Self with Default::default()
+@@ -172,27 +172,17 @@
+     /// ```
+     #[must_use]
+     pub fn create_io_completion_queue(
+         command_id: CommandId,
+         queue_id: IoQueueId,
+         entries: u16,
+         queue_physical_address: u64,
+     ) -> Self {
+-        let mut command = Self::new(
+-            ADMIN_CREATE_IO_COMPLETION_QUEUE,
+-            command_id,
+-            0,
+-            queue_physical_address,
+-            0,
+-        );
+-        assert!(entries >= 2, "an I/O queue holds at least two entries");
+-        command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
+-        command.0[11] = 1; // PC only; IEN=0
+-        command
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Create I/O Submission Queue (admin): queue `queue_id`, `entries` deep, physically contiguous at
+     /// `queue_physical_address`, completing into completion queue `completion_queue_id` (which must already exist,
+     /// so the pair is created completion queue first).
+     ///
+     /// The caller keeps `entries` within [`crate::Capabilities::maximum_queue_entries`]; this
+     /// builder does not check it.

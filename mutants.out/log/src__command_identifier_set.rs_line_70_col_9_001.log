@@ -1,0 +1,77 @@
+
+*** src/command_identifier_set.rs:70:9: replace CommandIdentifierSet<WORDS>::acquire -> Option<CommandId> with Some(Default::default())
+
+*** mutation diff:
+--- src/command_identifier_set.rs
++++ replace CommandIdentifierSet<WORDS>::acquire -> Option<CommandId> with Some(Default::default())
+@@ -62,24 +62,17 @@
+         }
+         CommandIdentifierSet { words: [0; WORDS] }
+     }
+ 
+     /// Acquire the lowest free identifier and mark it in flight. `None` when every identifier is in
+     /// flight, and the set is unchanged: the driver waits for a completion before it pushes more.
+     #[must_use = "an acquired identifier stays in flight until it is released"]
+     pub fn acquire(&mut self) -> Option<CommandId> {
+-        for (index, word) in self.words.iter_mut().enumerate() {
+-            if *word != u64::MAX {
+-                let bit = word.trailing_ones();
+-                *word |= 1 << bit;
+-                return Some(CommandId::new((index * 64) as u16 + bit as u16));
+-            }
+-        }
+-        None
++        Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Release `command_id`, from an owned completion, so it can be acquired again.
+     ///
+     /// # Errors
+     ///
+     /// [`NotInFlightError`] if `command_id` is not in flight: never acquired, already released or
+     /// beyond the set. The set is unchanged.
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=non_volatile_memory_express@0.1.0-pre.5
+       Dirty non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp): the file `src/command_identifier_set.rs` has changed (1796155528.050412249s, 1s after last build at 1796155527.219403921s)
+   Compiling non_volatile_memory_express v0.1.0-pre.5 (/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `CommandId: Default` is not satisfied
+  --> src/command_identifier_set.rs:70:14
+   |
+70 |         Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+   |              ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `CommandId`
+   |
+help: consider annotating `CommandId` with `#[derive(Default)]`
+  --> src/identifiers.rs:21:1
+   |
+21 + #[derive(Default)]
+22 | pub struct CommandId(u16);
+   |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `non_volatile_memory_express` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=b987b2b8b4572b00 -C extra-filename=-4c3daf9f48f08346 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/4c3daf9f48f08346/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error[E0277]: the trait bound `identifiers::CommandId: Default` is not satisfied
+  --> src/command_identifier_set.rs:70:14
+   |
+70 |         Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+   |              ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `identifiers::CommandId`
+   |
+help: consider annotating `identifiers::CommandId` with `#[derive(Default)]`
+  --> src/identifiers.rs:21:1
+   |
+21 + #[derive(Default)]
+22 | pub struct CommandId(u16);
+   |
+
+error: could not compile `non_volatile_memory_express` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name non_volatile_memory_express --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=621773f38a719ca2 -C extra-filename=-22ff2eaf39769772 --out-dir /home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/build/non_volatile_memory_express/22ff2eaf39769772/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-review-1149-errors-8kthQp.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

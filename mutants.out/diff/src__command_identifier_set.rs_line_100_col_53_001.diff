@@ -1,0 +1,21 @@
+--- src/command_identifier_set.rs
++++ replace % with + in CommandIdentifierSet<WORDS>::contains
+@@ -92,17 +92,17 @@
+         Ok(())
+     }
+ 
+     /// Is `command_id` in flight? False for one beyond the set.
+     pub fn contains(&self, command_id: CommandId) -> bool {
+         let value = command_id.get();
+         self.words
+             .get(usize::from(value) / 64)
+-            .is_some_and(|word| word & (1 << (value % 64)) != 0)
++            .is_some_and(|word| word & (1 << (value + /* ~ changed by cargo-mutants ~ */ 64)) != 0)
+     }
+ 
+     /// How many identifiers are in flight.
+     pub fn len(&self) -> usize {
+         self.words
+             .iter()
+             .map(|word| word.count_ones() as usize)
+             .sum()

@@ -2,11 +2,10 @@
 //! would return it.
 //!
 //! The input's first 32 bytes choose what a driver asks next (a block number, a buffer address, a
-//! direction, a transfer unit of any size), and the rest is the structure. The target holds the two
-//! parse functions to each other and to what they promise: `parse_identify_namespace` accepts only
-//! a shift of 9 to 12 with no metadata and then agrees with `logical_block_size_shift` and
-//! `metadata_size_bytes`, and a 4096-byte unit always
-//! covers 1 to 8 logical blocks. The namespace built from the answer is refused only when its
+//! direction, a transfer unit of any size), and the rest is the structure. The target holds the
+//! parse to what it promises: `parse_identify_namespace` accepts only a shift of 9 to 12 with no
+//! metadata, refuses a structure shorter than 384 bytes as truncated, and refuses anything else
+//! with the shift it saw; a 4096-byte unit always covers 1 to 8 logical blocks. The namespace built from the answer is refused only when its
 //! capacity in bytes would wrap, and builds a transfer command only for a block it holds. Any other
 //! unit, including one of 65536 logical blocks or more, either covers a nonzero count of whole
 //! blocks that a transfer command can carry, or is refused.
@@ -15,7 +14,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use non_volatile_memory_express::{
-    Direction, Namespace, logical_block_size_shift, metadata_size_bytes, parse_identify_namespace,
+    CommandId, Direction, IdentifyError, Namespace, NamespaceError, PageSize, TransferCommandError,
+    parse_identify_namespace,
 };
 
 /// The transfer unit this crate serves: one 4096-byte block.
@@ -28,16 +28,44 @@ fuzz_target!(|data: &[u8]| {
     let word = |at: usize| u64::from_le_bytes(request[at..at + 8].try_into().unwrap());
     let (block, address, flags, any_unit) = (word(0), word(8), word(16), word(24));
 
-    let reported = logical_block_size_shift(structure);
-    assert_eq!(reported.is_some(), metadata_size_bytes(structure).is_some());
-    if structure.len() < 384 {
-        assert_eq!(reported, None);
-    }
-    let Some(namespace) = parse_identify_namespace(structure) else {
-        return;
+    let namespace = match parse_identify_namespace(structure) {
+        Ok(namespace) => namespace,
+        Err(IdentifyError::Truncated {
+            length_bytes,
+            needed_bytes,
+            ..
+        }) => {
+            assert!(
+                length_bytes == structure.len()
+                    && length_bytes < needed_bytes
+                    && needed_bytes == 384
+            );
+            return;
+        }
+        Err(IdentifyError::FormatIndexOutOfRange {
+            index, last_index, ..
+        }) => {
+            assert!(structure.len() >= 384 && index > last_index && last_index == structure[25]);
+            return;
+        }
+        Err(IdentifyError::UnsupportedLogicalBlockSize {
+            logical_block_size_shift,
+            ..
+        }) => {
+            assert!(!(9..=12).contains(&logical_block_size_shift));
+            return;
+        }
+        Err(IdentifyError::MetadataNotSupported {
+            metadata_bytes,
+            logical_block_size_shift,
+            ..
+        }) => {
+            assert!(metadata_bytes != 0 && (9..=12).contains(&logical_block_size_shift));
+            return;
+        }
+        Err(error) => panic!("an error the parse does not document: {error}"),
     };
-    assert_eq!(reported, Some(namespace.logical_block_size_shift as u8));
-    assert_eq!(metadata_size_bytes(structure), Some(0));
+    assert!(structure.len() >= 384);
     assert!((9..=12).contains(&namespace.logical_block_size_shift));
     assert_eq!(
         namespace.size_in_logical_blocks,
@@ -48,7 +76,10 @@ fuzz_target!(|data: &[u8]| {
         .blocks_per_transfer(UNIT)
         .expect("every accepted shift divides a 4096-byte unit");
     assert!((1..=8).contains(&per_transfer));
-    assert_eq!(namespace.blocks_per_transfer(0), None);
+    assert_eq!(
+        namespace.blocks_per_transfer(0),
+        Err(NamespaceError::ZeroUnitBytes)
+    );
 
     let capacity_fits = namespace
         .size_in_logical_blocks
@@ -59,27 +90,34 @@ fuzz_target!(|data: &[u8]| {
     } else {
         Direction::Read
     };
-    match Namespace::from_identify(&namespace, UNIT) {
-        Some(device) => {
+    let page_size = PageSize::new(UNIT).expect("4096 bytes is a page size");
+    match Namespace::from_identify(&namespace, UNIT, page_size) {
+        Ok(device) => {
             assert!(capacity_fits, "a namespace whose capacity wraps a u64");
             assert_eq!(device.blocks_per_transfer(), per_transfer);
             let held = device.holds_whole_block(block);
             let command = device.transfer_command(
-                flags as u16,
+                CommandId::new(flags as u16),
                 (flags >> 16) as u32,
                 block,
                 address,
-                UNIT,
                 direction,
             );
-            if command.is_some() {
-                assert!(held, "a command for a block the namespace does not hold");
+            match command {
+                Ok(_) => assert!(held, "a command for a block the namespace does not hold"),
+                Err(TransferCommandError::BlockOutsideNamespace { block: refused, .. }) => {
+                    assert!(!held && refused == block, "refused a block it holds");
+                }
+                Err(_) => assert!(held, "a pointer refusal for a block it does not hold"),
             }
             if held && address & (UNIT - 1) == 0 {
-                assert!(command.is_some(), "a held, aligned block built no command");
+                assert!(command.is_ok(), "a held, aligned block built no command");
             }
         }
-        None => assert!(!capacity_fits, "refused a namespace it can serve"),
+        Err(error) => assert!(
+            !capacity_fits && matches!(error, NamespaceError::CapacityOverflow { .. }),
+            "refused a namespace it can serve: {error}"
+        ),
     }
 
     // A unit of any size, and the two either side of the largest count a command carries. The
@@ -90,18 +128,19 @@ fuzz_target!(|data: &[u8]| {
         let whole = unit != 0 && unit & ((1 << shift) - 1) == 0;
         let fits = unit >> shift <= u64::from(u16::MAX);
         match namespace.blocks_per_transfer(unit) {
-            Some(count) => {
+            Ok(count) => {
                 assert!(whole && fits, "a count for a unit it cannot serve");
                 assert!(count >= 1);
                 assert_eq!(u64::from(count) << shift, unit, "a truncated count");
                 // The count reaches the command builders, which refuse a zero, and must not
                 // panic for any block or address.
-                if let Some(device) = Namespace::from_identify(&namespace, unit) {
+                if let Ok(device) = Namespace::from_identify(&namespace, unit, page_size) {
                     assert_eq!(device.blocks_per_transfer(), count);
-                    let _ = device.transfer_command(1, 1, block, address, UNIT, direction);
+                    let command_id = CommandId::new(1);
+                    let _ = device.transfer_command(command_id, 1, block, address, direction);
                 }
             }
-            None => assert!(!(whole && fits), "refused a unit it can serve"),
+            Err(error) => assert!(!(whole && fits), "refused a unit it can serve: {error}"),
         }
     }
 });

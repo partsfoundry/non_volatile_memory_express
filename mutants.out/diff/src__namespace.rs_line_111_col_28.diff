@@ -1,0 +1,21 @@
+--- src/namespace.rs
++++ replace << with >> in Namespace::from_identify
+@@ -103,17 +103,17 @@
+     pub fn from_identify(
+         identify: &IdentifyNamespace,
+         unit_bytes: u64,
+         page_size: PageSize,
+     ) -> Result<Self, NamespaceError> {
+         let blocks_per_transfer = identify.blocks_per_transfer(unit_bytes)?;
+         let capacity_bytes = identify
+             .size_in_logical_blocks
+-            .checked_mul(1 << identify.logical_block_size_shift)
++            .checked_mul(1 >> /* ~ changed by cargo-mutants ~ */ identify.logical_block_size_shift)
+             .ok_or(NamespaceError::CapacityOverflow {
+                 size_in_logical_blocks: identify.size_in_logical_blocks,
+                 logical_block_size_shift: identify.logical_block_size_shift,
+             })?;
+         Namespace::new(capacity_bytes, unit_bytes, blocks_per_transfer, page_size)
+     }
+ 
+     /// The namespace's capacity in bytes, the word [`IdentifyNamespace::capacity_bytes`] uses for

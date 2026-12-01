@@ -1,0 +1,32 @@
+--- src/page_size.rs
++++ replace <impl core::fmt::Display for PageSizeError>::fmt -> core::fmt::Result with Ok(Default::default())
+@@ -75,28 +75,17 @@
+     OutOfRange {
+         /// The size refused, in bytes.
+         bytes: u64,
+     },
+ }
+ 
+ impl core::fmt::Display for PageSizeError {
+     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+-        match self {
+-            PageSizeError::NotPowerOfTwo { bytes } => {
+-                write!(
+-                    formatter,
+-                    "a page size of {bytes} bytes is not a power of two"
+-                )
+-            }
+-            PageSizeError::OutOfRange { bytes } => write!(
+-                formatter,
+-                "a page size of {bytes} bytes lies outside 4 KiB to 128 MiB"
+-            ),
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for PageSizeError {}
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;

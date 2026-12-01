@@ -1,0 +1,21 @@
+--- src/identify.rs
++++ replace != with == in parse_identify_namespace
+@@ -44,17 +44,17 @@
+     let format = selected_format(data)?;
+     let mut namespace_size = [0u8; 8];
+     namespace_size.copy_from_slice(&data[0..8]);
+     if !(9..=12).contains(&format.data_shift) {
+         return Err(IdentifyError::UnsupportedLogicalBlockSize {
+             logical_block_size_shift: format.data_shift,
+         });
+     }
+-    if format.metadata_bytes != 0 {
++    if format.metadata_bytes == /* ~ changed by cargo-mutants ~ */ 0 {
+         return Err(IdentifyError::MetadataNotSupported {
+             metadata_bytes: format.metadata_bytes,
+             logical_block_size_shift: format.data_shift,
+         });
+     }
+     Ok(IdentifyNamespace {
+         size_in_logical_blocks: u64::from_le_bytes(namespace_size),
+         logical_block_size_shift: u32::from(format.data_shift),

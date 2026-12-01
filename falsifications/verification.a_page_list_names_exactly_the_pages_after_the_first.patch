@@ -10,12 +10,12 @@ Expected to fail: the harness's `assert_eq!(entry, old)` for the slot after the 
 diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
 --- a/src/physical_region_page.rs
 +++ b/src/physical_region_page.rs
-@@ -134,7 +134,7 @@
-         return physical_region_page_pair(base_physical_address, length_bytes, page_size_bytes);
+@@ -165,7 +165,7 @@ pub fn physical_region_page_list(
      }
+     let page_size_bytes = page_size.bytes();
      // Every page after the first takes one entry, and the entries must stay in the list's page.
 -    let entries = pages - 1;
 +    let entries = pages;
-     let room = (page_size_bytes - (list_physical_address & (page_size_bytes - 1))) / 8;
-     if list_physical_address % 8 != 0 || entries > room || entries > list.len() as u64 {
-         return None;
+     if list_physical_address % 8 != 0 {
+         return Err(PhysicalRegionPageError::MisalignedList {
+             list_physical_address,

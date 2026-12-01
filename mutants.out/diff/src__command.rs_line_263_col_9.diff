@@ -1,0 +1,23 @@
+--- src/command.rs
++++ replace Command::delete_io_submission_queue -> Self with Default::default()
+@@ -255,19 +255,17 @@
+     /// let delete = Command::delete_io_submission_queue(CommandId::new(6), IoQueueId::new(1)?);
+     /// let bytes = delete.to_le_bytes();
+     /// assert_eq!(bytes[0], ADMIN_DELETE_IO_SUBMISSION_QUEUE);
+     /// assert_eq!(&bytes[40..42], &[1, 0]); // the queue
+     /// # Ok::<(), AdminQueueIdError>(())
+     /// ```
+     #[must_use]
+     pub fn delete_io_submission_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
+-        let mut command = Self::new(ADMIN_DELETE_IO_SUBMISSION_QUEUE, command_id, 0, 0, 0);
+-        command.0[10] = u32::from(queue_id.get());
+-        command
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Delete I/O Completion Queue (admin): queue `queue_id`. Every submission queue paired with
+     /// it must be deleted first, or the command fails with Invalid Queue Deletion (section 5.5).
+     ///
+     /// # Examples
+     ///
+     /// ```
