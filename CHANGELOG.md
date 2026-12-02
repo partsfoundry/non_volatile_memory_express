@@ -3,6 +3,12 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- `CLASS_CODE`, the class code every controller this crate drives reports on Peripheral Component
+  Interconnect (PCI). It moved here from `pci_configuration_space`, which no longer names the
+  classes of particular controllers. The name is provisional until the first release.
+
 ## 0.1.0-pre.6
 
 - Breaking: `parse_identify_namespace` and `parse_identify_controller` return
