@@ -54,3 +54,25 @@ pub use registers::{
     CONTROLLER_STATUS_FATAL, CONTROLLER_STATUS_READY, CONTROLLER_STATUS_SHUTDOWN_COMPLETE,
     CONTROLLER_STATUS_SHUTDOWN_OCCURRING,
 };
+
+/// **The class code of every Non-Volatile Memory Express controller on Peripheral Component
+/// Interconnect (PCI)**: base class 01h (mass storage), subclass 08h (non-volatile memory),
+/// programming interface 02h (this specification's register interface), as the 24 bits of the
+/// Class Code register.
+///
+/// A controller's vendor and device identifiers say who built it, and there are hundreds; the
+/// class code is the one identity Non-Volatile Memory Express Base Specification 1.4, section 3.1
+/// requires of all of them, so it is how a bus walk finds the controllers this crate drives.
+#[doc(alias = "NVMe")]
+pub const CLASS_CODE: u32 = 0x01_08_02;
+
+#[cfg(test)]
+mod tests {
+    use super::CLASS_CODE;
+
+    #[test]
+    fn the_class_code_is_mass_storage_non_volatile_memory_express() {
+        // Base class, subclass and programming interface, high byte first.
+        assert_eq!(CLASS_CODE.to_be_bytes(), [0x00, 0x01, 0x08, 0x02]);
+    }
+}
