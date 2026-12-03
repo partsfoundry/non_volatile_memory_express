@@ -5,7 +5,7 @@ use crate::CommandId;
 
 /// A fixed set of command identifiers, `64 * WORDS` of them (0 to `64 * WORDS - 1`), each either
 /// free or in flight, kept as a bitmap of `WORDS` words. The driver acquires an identifier with
-/// [`CommandIdentifierSet::acquire`] when it pushes a command and releases it with [`CommandIdentifierSet::release`] when an
+/// [`CommandIdSet::acquire`] when it pushes a command and releases it with [`CommandIdSet::release`] when an
 /// owned completion carries it back, so an identifier is never on two commands at once.
 ///
 /// The completion's identifier comes from the controller, so it is checked rather than trusted:
@@ -22,33 +22,33 @@ use crate::CommandId;
 /// # Examples
 ///
 /// ```
-/// use non_volatile_memory_express::{CommandId, CommandIdentifierSet};
+/// use non_volatile_memory_express::{CommandId, CommandIdSet};
 ///
-/// let mut identifiers = CommandIdentifierSet::<1>::new(); // identifiers 0 to 63
-/// let first = identifiers.acquire().expect("the set is empty");
-/// let second = identifiers.acquire().expect("the set has room");
-/// assert_eq!((first.get(), second.get(), identifiers.len()), (0, 1, 2));
+/// let mut ids = CommandIdSet::<1>::new(); // identifiers 0 to 63
+/// let first = ids.acquire().expect("the set is empty");
+/// let second = ids.acquire().expect("the set has room");
+/// assert_eq!((first.get(), second.get(), ids.len()), (0, 1, 2));
 ///
 /// // The completion for `first` arrives: its identifier is released, once.
-/// assert!(identifiers.release(first).is_ok());
-/// assert!(identifiers.release(first).is_err()); // a second completion for it is refused
-/// assert!(identifiers.release(CommandId::new(40)).is_err()); // never acquired
-/// assert!(identifiers.contains(second) && !identifiers.contains(first));
-/// assert_eq!(identifiers.acquire(), Some(first)); // the lowest free identifier comes back first
+/// assert!(ids.release(first).is_ok());
+/// assert!(ids.release(first).is_err()); // a second completion for it is refused
+/// assert!(ids.release(CommandId::new(40)).is_err()); // never acquired
+/// assert!(ids.contains(second) && !ids.contains(first));
+/// assert_eq!(ids.acquire(), Some(first)); // the lowest free identifier comes back first
 /// ```
 ///
 /// A set of no words, or of more than 1024, does not compile:
 ///
 /// ```compile_fail
-/// let _ = non_volatile_memory_express::CommandIdentifierSet::<1025>::new();
+/// let _ = non_volatile_memory_express::CommandIdSet::<1025>::new();
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 #[doc(alias = "CID")]
-pub struct CommandIdentifierSet<const WORDS: usize> {
+pub struct CommandIdSet<const WORDS: usize> {
     pub(crate) words: [u64; WORDS],
 }
 
-impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
+impl<const WORDS: usize> CommandIdSet<WORDS> {
     /// The number of identifiers the set holds, in flight or free.
     pub const CAPACITY: usize = 64 * WORDS;
 
@@ -60,7 +60,7 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
                 "a command identifier set holds 64 to 65536 command identifiers"
             );
         }
-        CommandIdentifierSet { words: [0; WORDS] }
+        CommandIdSet { words: [0; WORDS] }
     }
 
     /// Acquire the lowest free identifier and mark it in flight. `None` when every identifier is in
@@ -114,14 +114,14 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
     }
 }
 
-/// The empty set, as [`CommandIdentifierSet::new`] builds it.
-impl<const WORDS: usize> Default for CommandIdentifierSet<WORDS> {
+/// The empty set, as [`CommandIdSet::new`] builds it.
+impl<const WORDS: usize> Default for CommandIdSet<WORDS> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-/// **A command identifier that is not in flight**, refused by [`CommandIdentifierSet::release`]: never
+/// **A command identifier that is not in flight**, refused by [`CommandIdSet::release`]: never
 /// acquired, already released, or beyond the set. A completion that carries one answers no command
 /// the driver is waiting on, so the controller is broken or hostile, and the driver decides what
 /// to do with it; the set itself is unchanged.
@@ -157,52 +157,45 @@ mod tests {
 
     #[test]
     fn acquire_hands_out_every_identifier_once_lowest_first_then_refuses() {
-        let mut identifiers = CommandIdentifierSet::<2>::new();
-        assert!(identifiers.is_empty());
-        assert_eq!(identifiers, CommandIdentifierSet::default());
-        assert_eq!(CommandIdentifierSet::<2>::CAPACITY, 128);
+        let mut ids = CommandIdSet::<2>::new();
+        assert!(ids.is_empty());
+        assert_eq!(ids, CommandIdSet::default());
+        assert_eq!(CommandIdSet::<2>::CAPACITY, 128);
         for expected in 0..128u16 {
-            assert_eq!(identifiers.acquire(), Some(id(expected)));
-            assert!(identifiers.contains(id(expected)));
-            assert_eq!(identifiers.len(), usize::from(expected) + 1);
-            assert!(!identifiers.is_empty());
+            assert_eq!(ids.acquire(), Some(id(expected)));
+            assert!(ids.contains(id(expected)));
+            assert_eq!(ids.len(), usize::from(expected) + 1);
+            assert!(!ids.is_empty());
         }
-        let full = identifiers.words;
-        assert_eq!(identifiers.acquire(), None);
-        assert_eq!(identifiers.words, full, "a refused acquire changes nothing");
+        let full = ids.words;
+        assert_eq!(ids.acquire(), None);
+        assert_eq!(ids.words, full, "a refused acquire changes nothing");
     }
 
     #[test]
     fn release_frees_exactly_one_identifier_and_refuses_one_not_in_flight() {
-        let mut identifiers = CommandIdentifierSet::<2>::new();
+        let mut ids = CommandIdSet::<2>::new();
         for _ in 0..128 {
-            let _ = identifiers.acquire();
+            let _ = ids.acquire();
         }
-        assert_eq!(identifiers.release(id(70)), Ok(()));
-        assert!(
-            !identifiers.contains(id(70))
-                && identifiers.contains(id(69))
-                && identifiers.contains(id(71))
-        );
-        assert_eq!(identifiers.len(), 127);
-        let before = identifiers.words;
+        assert_eq!(ids.release(id(70)), Ok(()));
+        assert!(!ids.contains(id(70)) && ids.contains(id(69)) && ids.contains(id(71)));
+        assert_eq!(ids.len(), 127);
+        let before = ids.words;
         assert_eq!(
-            identifiers.release(id(70)),
+            ids.release(id(70)),
             Err(NotInFlightError { command_id: id(70) })
         );
         assert_eq!(
-            identifiers.release(id(128)),
+            ids.release(id(128)),
             Err(NotInFlightError {
                 command_id: id(128)
             })
         );
+        assert_eq!(ids.words, before, "a refused release changes nothing");
+        assert!(!ids.contains(id(u16::MAX)));
         assert_eq!(
-            identifiers.words, before,
-            "a refused release changes nothing"
-        );
-        assert!(!identifiers.contains(id(u16::MAX)));
-        assert_eq!(
-            identifiers.acquire(),
+            ids.acquire(),
             Some(id(70)),
             "the freed identifier is the lowest free"
         );
@@ -210,13 +203,13 @@ mod tests {
 
     #[test]
     fn the_largest_set_names_every_16_bit_identifier() {
-        let mut identifiers = CommandIdentifierSet::<1024>::new();
-        assert_eq!(CommandIdentifierSet::<1024>::CAPACITY, 65536);
-        identifiers.words = [u64::MAX; 1024];
-        identifiers.words[1023] = !(1 << 63);
-        assert_eq!(identifiers.acquire(), Some(id(u16::MAX)));
-        assert_eq!(identifiers.acquire(), None);
-        assert_eq!(identifiers.release(id(u16::MAX)), Ok(()));
+        let mut ids = CommandIdSet::<1024>::new();
+        assert_eq!(CommandIdSet::<1024>::CAPACITY, 65536);
+        ids.words = [u64::MAX; 1024];
+        ids.words[1023] = !(1 << 63);
+        assert_eq!(ids.acquire(), Some(id(u16::MAX)));
+        assert_eq!(ids.acquire(), None);
+        assert_eq!(ids.release(id(u16::MAX)), Ok(()));
     }
 
     #[test]

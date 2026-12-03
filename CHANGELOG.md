@@ -3,6 +3,13 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.7
+
+- Breaking: names ruled 2026-12-03. The word is `id` everywhere in a name, also inside an expanded
+  acronym: `CommandIdentifierSet` is `CommandIdSet` and `FEATURE_IDENTIFIER_NUMBER_OF_QUEUES` is
+  `FEATURE_ID_NUMBER_OF_QUEUES`. The private modules `command_identifier_set` and `identifiers` are
+  `command_id_set` and `ids`. The names of the Identify command and its structures keep the verb.
+
 ## 0.1.0-pre.6
 
 - Breaking: `parse_identify_namespace` and `parse_identify_controller` return

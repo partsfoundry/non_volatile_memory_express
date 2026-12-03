@@ -45,10 +45,10 @@ mod linux {
     use non_volatile_memory_express::{
         CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE,
         CONTROLLER_STATUS_FATAL, CONTROLLER_STATUS_READY, CONTROLLER_STATUS_SHUTDOWN_COMPLETE,
-        Capabilities, Command, CommandId, CommandIdentifierSet, Completion, CompletionQueue,
-        Direction, Doorbell, IoQueueId, Namespace, PageSize, SubmissionQueue,
-        admin_queue_attributes, controller_configuration_with_shutdown_notification,
-        enabled_controller_configuration, parse_identify_controller, parse_identify_namespace,
+        Capabilities, Command, CommandId, CommandIdSet, Completion, CompletionQueue, Direction,
+        Doorbell, IoQueueId, Namespace, PageSize, SubmissionQueue, admin_queue_attributes,
+        controller_configuration_with_shutdown_notification, enabled_controller_configuration,
+        parse_identify_controller, parse_identify_namespace,
     };
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Seek, SeekFrom, Write};
@@ -444,12 +444,10 @@ mod linux {
             &mut self,
             registers: &Registers,
             capabilities: Capabilities,
-            identifiers: &mut CommandIdentifierSet<1>,
+            ids: &mut CommandIdSet<1>,
             build: impl FnOnce(CommandId) -> Outcome<Command>,
         ) -> Outcome<Completion> {
-            let command_id = identifiers
-                .acquire()
-                .ok_or("no command identifier is free")?;
+            let command_id = ids.acquire().ok_or("no command identifier is free")?;
             let command = build(command_id)?;
             let slot = self
                 .submission
@@ -494,8 +492,7 @@ mod linux {
             if !self.completion.is_owned(&done) || done.submission_queue_id != self.queue_id {
                 return Err(format!("a completion for another queue: {done:?}"));
             }
-            identifiers
-                .release(done.command_id)
+            ids.release(done.command_id)
                 .map_err(|_| format!("a completion for no command in flight: {done:?}"))?;
             self.submission
                 .record_head(done.submission_queue_head)
@@ -637,10 +634,10 @@ mod linux {
             shape.page_bytes, shape.depth
         );
 
-        let mut identifiers = CommandIdentifierSet::<1>::new();
+        let mut ids = CommandIdSet::<1>::new();
         let identify = DirectMemoryPage::new(shape.page_bytes)?;
         let identify_physical_address = identify.physical_address;
-        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::identify(
                 command_id,
                 CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER,
@@ -656,7 +653,7 @@ mod linux {
             controller.maximum_namespace_id,
             controller.maximum_data_transfer_bytes(capabilities.minimum_page_size_bytes())
         );
-        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::identify(
                 command_id,
                 CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE,
@@ -679,7 +676,7 @@ mod linux {
         let mut input_output = QueuePair::new(input_output_queue_id.get(), shape)?;
         let completion_physical_address = input_output.completion_memory.physical_address;
         let submission_physical_address = input_output.submission_memory.physical_address;
-        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::create_io_completion_queue(
                 command_id,
                 input_output_queue_id,
@@ -687,7 +684,7 @@ mod linux {
                 completion_physical_address,
             ))
         })?;
-        admin.execute(&registers, capabilities, &mut identifiers, |command_id| {
+        admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::create_io_submission_queue(
                 command_id,
                 input_output_queue_id,
@@ -729,7 +726,7 @@ mod linux {
         namespace: &Namespace,
         shape: Shape,
     ) -> Outcome<()> {
-        let mut identifiers = CommandIdentifierSet::<1>::new();
+        let mut ids = CommandIdSet::<1>::new();
         let data = DirectMemoryPage::new(shape.page_bytes)?;
         let data_physical_address = data.physical_address;
         let transfer = |block, direction| {
@@ -748,7 +745,7 @@ mod linux {
         queue.execute(
             registers,
             capabilities,
-            &mut identifiers,
+            &mut ids,
             transfer(0, Direction::Read),
         )?;
         let block_zero = data.bytes();
@@ -767,17 +764,17 @@ mod linux {
         queue.execute(
             registers,
             capabilities,
-            &mut identifiers,
+            &mut ids,
             transfer(1, Direction::Write),
         )?;
-        queue.execute(registers, capabilities, &mut identifiers, |command_id| {
+        queue.execute(registers, capabilities, &mut ids, |command_id| {
             Ok(Command::flush(command_id, NAMESPACE_ID))
         })?;
         data.fill(&[0; TRANSFER_BYTES as usize]);
         queue.execute(
             registers,
             capabilities,
-            &mut identifiers,
+            &mut ids,
             transfer(1, Direction::Read),
         )?;
         if data.bytes() != written {
@@ -795,7 +792,7 @@ mod linux {
             queue.execute(
                 registers,
                 capabilities,
-                &mut identifiers,
+                &mut ids,
                 transfer(0, Direction::Read),
             )?;
             if !data.bytes().starts_with(MARKER) {

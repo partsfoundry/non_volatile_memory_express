@@ -512,37 +512,37 @@ fn completion_status_parts_rebuild_the_status_field() {
 #[kani::proof]
 fn no_command_identifier_releases_twice() {
     let words: [u64; 2] = kani::any();
-    let start = CommandIdentifierSet::<2> { words };
+    let start = CommandIdSet::<2> { words };
     let command_id = CommandId::new(kani::any());
 
-    let mut identifiers = CommandIdentifierSet::<2> { words };
-    match identifiers.release(command_id) {
+    let mut ids = CommandIdSet::<2> { words };
+    match ids.release(command_id) {
         Ok(()) => {
             assert!(start.contains(command_id));
-            assert!(!identifiers.contains(command_id));
-            assert_eq!(identifiers.len() + 1, start.len());
-            assert!(identifiers.release(command_id).is_err());
+            assert!(!ids.contains(command_id));
+            assert_eq!(ids.len() + 1, start.len());
+            assert!(ids.release(command_id).is_err());
         }
         Err(error) => {
             assert!(!start.contains(command_id));
             assert_eq!(error.command_id, command_id);
-            assert_eq!(identifiers, start);
+            assert_eq!(ids, start);
         }
     }
 
-    let mut identifiers = CommandIdentifierSet::<2> { words };
-    match identifiers.acquire() {
+    let mut ids = CommandIdSet::<2> { words };
+    match ids.acquire() {
         Some(acquired) => {
             assert!(!start.contains(acquired));
-            assert!(identifiers.contains(acquired));
-            assert_eq!(identifiers.len(), start.len() + 1);
+            assert!(ids.contains(acquired));
+            assert_eq!(ids.len(), start.len() + 1);
             let other = CommandId::new(kani::any());
             kani::assume(other != acquired);
-            assert_eq!(identifiers.contains(other), start.contains(other));
+            assert_eq!(ids.contains(other), start.contains(other));
         }
         None => {
-            assert_eq!(start.len(), CommandIdentifierSet::<2>::CAPACITY);
-            assert_eq!(identifiers, start);
+            assert_eq!(start.len(), CommandIdSet::<2>::CAPACITY);
+            assert_eq!(ids, start);
         }
     }
 }
