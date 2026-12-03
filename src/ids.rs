@@ -3,8 +3,8 @@
 
 /// **A command identifier** (`CID`): the 16-bit value a driver puts in dword 0 of a submission
 /// entry and the controller echoes back in its completion, so the two can be matched.
-/// [`crate::CommandIdentifierSet::acquire`] hands one out, and
-/// [`crate::CommandIdentifierSet::release`] takes it back. Every 16-bit value is a valid
+/// [`crate::CommandIdSet::acquire`] hands one out, and
+/// [`crate::CommandIdSet::release`] takes it back. Every 16-bit value is a valid
 /// identifier.
 ///
 /// # Examples

@@ -20,7 +20,7 @@ pub const ADMIN_DELETE_IO_COMPLETION_QUEUE: u8 = 0x04;
 /// ([`CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER`],
 /// [`CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE`]).
 pub const ADMIN_IDENTIFY: u8 = 0x06;
-/// Set a feature of the controller, such as [`FEATURE_IDENTIFIER_NUMBER_OF_QUEUES`] (admin
+/// Set a feature of the controller, such as [`FEATURE_ID_NUMBER_OF_QUEUES`] (admin
 /// opcode, section 5.21).
 #[doc(alias = "Set Features")]
 pub const ADMIN_SET_FEATURES: u8 = 0x09;
@@ -29,7 +29,7 @@ pub const ADMIN_SET_FEATURES: u8 = 0x09;
 /// and completion queues the host asks the controller to allocate.
 #[doc(alias = "FID")]
 #[doc(alias = "Number of Queues")]
-pub const FEATURE_IDENTIFIER_NUMBER_OF_QUEUES: u8 = 0x07;
+pub const FEATURE_ID_NUMBER_OF_QUEUES: u8 = 0x07;
 
 /// Non-volatile memory (NVM) I/O command set opcodes (section 6). Flush is opcode 0, and it
 /// is mandatory: section 6.8 requires every controller to implement it, so a caller can offer a
@@ -394,14 +394,14 @@ impl Command {
     ///
     /// ```
     /// use non_volatile_memory_express::{
-    ///     ADMIN_SET_FEATURES, Command, CommandId, FEATURE_IDENTIFIER_NUMBER_OF_QUEUES,
+    ///     ADMIN_SET_FEATURES, Command, CommandId, FEATURE_ID_NUMBER_OF_QUEUES,
     /// };
     ///
     /// // Command identifier 1 asks for one I/O submission queue and one I/O completion queue.
     /// let set = Command::set_number_of_queues(CommandId::new(1), 1, 1);
     /// let bytes = set.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_SET_FEATURES);
-    /// assert_eq!(bytes[40], FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
+    /// assert_eq!(bytes[40], FEATURE_ID_NUMBER_OF_QUEUES);
     /// assert_eq!(&bytes[44..48], &[0, 0, 0, 0]); // one of each, 0-based on the wire
     /// ```
     ///
@@ -422,7 +422,7 @@ impl Command {
             "a host asks for at least one queue of each kind"
         );
         let mut command = Self::new(ADMIN_SET_FEATURES, command_id, 0, 0, 0);
-        command.0[10] = u32::from(FEATURE_IDENTIFIER_NUMBER_OF_QUEUES);
+        command.0[10] = u32::from(FEATURE_ID_NUMBER_OF_QUEUES);
         command.0[11] = u32::from(submission_queues - 1) | u32::from(completion_queues - 1) << 16;
         command
     }

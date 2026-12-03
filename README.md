@@ -79,7 +79,7 @@ assert_eq!(completion_queue.pop(), 1);
 ```
 
 `examples/software_controller.rs` runs the whole loop against a controller modeled over two
-`Vec`s: it drives both rings through three laps, checks each identifier with `CommandIdentifierSet` and each
+`Vec`s: it drives both rings through three laps, checks each identifier with `CommandIdSet` and each
 reported head, and refuses one impossible head at the end. `cargo test` runs it, and
 `cargo run --example software_controller` prints the heads. Copy its `SoftwareController` as a test
 double.
@@ -146,9 +146,9 @@ module:
   type, the retry delay, More and Do Not Retry each lie in the range their width allows. Together
   they rebuild the 15-bit status field. Success is exactly an all-zero field, and the phase read
   from dword 3 alone equals the decoded phase tag.
-- `no_command_identifier_releases_twice`: for any set of identifiers in flight, `CommandIdentifierSet::release`
+- `no_command_identifier_releases_twice`: for any set of identifiers in flight, `CommandIdSet::release`
   frees an identifier exactly when it is in flight, so a second completion for it is refused.
-  `CommandIdentifierSet::acquire` hands out only a free identifier and refuses only when the set is full.
+  `CommandIdSet::acquire` hands out only a free identifier and refuses only when the set is full.
 - `record_head_accepts_only_a_head_the_controller_can_have_reached`: for any ring state and any
   head a controller reports, `SubmissionQueue::record_head` records the head only when it lies from
   the recorded head forward, round the ring, to the tail. Any other head returns
@@ -261,7 +261,7 @@ of those. It builds one command at a time and walks one ring pair, as pure logic
 allocator, no `unsafe` and no dependency, so it compiles for any target and the model checker
 reaches all of it. It checks what the controller hands back instead of trusting it: a submission
 queue head the controller cannot have reached is an error, not a recorded value. So is a
-completion for a command identifier `CommandIdentifierSet` does not hold, which stands in for the tag set.
+completion for a command identifier `CommandIdSet` does not hold, which stands in for the tag set.
 
 What that costs you: you write the volatile register accessors, the direct memory access
 allocation, the admin bring-up sequence and every wait, and you acquire and release each command

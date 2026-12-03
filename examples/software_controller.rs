@@ -9,7 +9,7 @@
 use std::error::Error;
 
 use non_volatile_memory_express::{
-    Command, CommandIdentifierSet, Completion, CompletionQueue, PageSize, SubmissionQueue,
+    Command, CommandIdSet, Completion, CompletionQueue, PageSize, SubmissionQueue,
     physical_region_page_pair,
 };
 
@@ -67,12 +67,12 @@ fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
     let mut controller = SoftwareController::new();
     let mut submission_queue = SubmissionQueue::new(ENTRIES);
     let mut completion_queue = CompletionQueue::new(ENTRIES);
-    let mut identifiers = CommandIdentifierSet::<1>::new();
+    let mut ids = CommandIdSet::<1>::new();
     let mut heads = Vec::new();
     let page_size = PageSize::new(4096)?;
     for batch in 0..batches {
         for block in 0..batch % 3 + 1 {
-            let command_id = identifiers
+            let command_id = ids
                 .acquire()
                 .ok_or("every command identifier is in flight")?;
             let pages = physical_region_page_pair(0x10_0000, 4096, page_size)?;
@@ -90,14 +90,14 @@ fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
             }
             let completion = Completion::from_dwords(dwords);
             assert!(completion.is_success() && completion.submission_queue_id == 1);
-            identifiers.release(completion.command_id)?;
+            ids.release(completion.command_id)?;
             submission_queue.record_head(completion.submission_queue_head)?;
             heads.push(completion.submission_queue_head);
             // A real driver writes the new head to the completion head doorbell; this
             // controller reads no doorbell for it.
             let _head = completion_queue.pop();
         }
-        assert!(identifiers.is_empty() && submission_queue.head() == submission_queue.tail());
+        assert!(ids.is_empty() && submission_queue.head() == submission_queue.tail());
     }
     // A broken controller reports a head one past the tail, a command it was never given.
     let impossible = (submission_queue.tail() + 1) % ENTRIES;

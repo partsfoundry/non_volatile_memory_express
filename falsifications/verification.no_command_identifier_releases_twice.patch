@@ -1,6 +1,6 @@
 Falsifies `non_volatile_memory_express::verification::no_command_identifier_releases_twice`.
 
-The defect: `CommandIdentifierSet::release` clears the identifier's bit without first checking that it is in
+The defect: `CommandIdSet::release` clears the identifier's bit without first checking that it is in
 flight. A completion for a command in flight still releases it and passes, but a duplicate
 completion, or one carrying an identifier never acquired, is accepted too, so the driver completes a
 command twice or one it never issued, and a later acquire can hand the same identifier to two
@@ -8,10 +8,10 @@ commands.
 
 Expected to fail: the harness's `assert!(start.contains(command_id))` in the accepted branch.
 
-diff --git a/src/command_identifier_set.rs b/src/command_identifier_set.rs
---- a/src/command_identifier_set.rs
-+++ b/src/command_identifier_set.rs
-@@ -84,9 +84,6 @@ impl<const WORDS: usize> CommandIdentifierSet<WORDS> {
+diff --git a/src/command_id_set.rs b/src/command_id_set.rs
+--- a/src/command_id_set.rs
++++ b/src/command_id_set.rs
+@@ -84,9 +84,6 @@ impl<const WORDS: usize> CommandIdSet<WORDS> {
      /// [`NotInFlightError`] if `command_id` is not in flight: never acquired, already released or
      /// beyond the set. The set is unchanged.
      pub fn release(&mut self, command_id: CommandId) -> Result<(), NotInFlightError> {
