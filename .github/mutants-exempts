@@ -9,12 +9,11 @@
 # input can tell the mutant apart, and then its line says why.
 #
 # Survivors of the weekly mutation run; a mutant is listed once per line.
-src/command.rs:188 # `|` to `^`: the queue identifier fills bits 0:15 and the 0-based size bits 16:31, no shared bit, so the word is the same for every input
-src/command.rs:238 # `|` to `^`: the queue identifier fills bits 0:15 and the 0-based size bits 16:31, no shared bit, so the word is the same for every input
-src/command.rs:239 # `|` to `^`: physically contiguous is bit 0 and the completion queue identifier bits 16:31, no shared bit, so the word is the same for every input
-src/command.rs:426 # `|` to `^`: the 0-based submission count fills bits 0:15 and the 0-based completion count bits 16:31, no shared bit, so the word is the same for every input
-src/configuration.rs:36 # `|` to `^`: EN, MPS, IOSQES and IOCQES share no bit (CONTROLLER_CONFIGURATION_FIELDS_DO_NOT_OVERLAP), so the word is the same for every accepted page size
-src/configuration.rs:70 # `|` to `^`: the mask has just cleared bits 14:15, so setting bit 14 by `|` or by `^` gives the same word for every input
-src/configuration.rs:103 # `|` to `^`: the 0-based completion size fills bits 16:27 and the 0-based submission size bits 0:11, no shared bit, so the word is the same for every accepted pair
-src/identify.rs:97 # `|` to `^`: FIDXL fills bits 0:3 of the index and FIDXU bits 4:5, no shared bit, so the index is the same for every input
-src/registers.rs:36 # CONTROLLER_STATUS_READY is `1 << 0`; `1 >> 0` is also 1, so the constant is unchanged
+src/command.rs: replace | with ^ in Command::create_io_completion_queue # `|` to `^`: the queue identifier fills bits 0:15 and the 0-based size bits 16:31, no shared bit, so the word is the same for every input
+src/command.rs: replace | with ^ in Command::create_io_submission_queue (2 mutants) # `|` to `^`: the queue identifier fills bits 0:15 and the 0-based size bits 16:31, no shared bit, so the word is the same for every input; `|` to `^`: physically contiguous is bit 0 and the completion queue identifier bits 16:31, no shared bit, so the word is the same for every input
+src/command.rs: replace | with ^ in Command::set_number_of_queues # `|` to `^`: the 0-based submission count fills bits 0:15 and the 0-based completion count bits 16:31, no shared bit, so the word is the same for every input
+src/configuration.rs: replace | with ^ in enabled_controller_configuration (3 mutants) # `|` to `^`: EN, MPS, IOSQES and IOCQES share no bit (CONTROLLER_CONFIGURATION_FIELDS_DO_NOT_OVERLAP), so the word is the same for every accepted page size
+src/configuration.rs: replace | with ^ in controller_configuration_with_shutdown_notification # `|` to `^`: the mask has just cleared bits 14:15, so setting bit 14 by `|` or by `^` gives the same word for every input
+src/configuration.rs: replace | with ^ in admin_queue_attributes # `|` to `^`: the 0-based completion size fills bits 16:27 and the 0-based submission size bits 0:11, no shared bit, so the word is the same for every accepted pair
+src/identify.rs: replace | with ^ in selected_format # `|` to `^`: FIDXL fills bits 0:3 of the index and FIDXU bits 4:5, no shared bit, so the index is the same for every input
+src/registers.rs: replace << with >> # CONTROLLER_STATUS_READY is `1 << 0`; `1 >> 0` is also 1, so the constant is unchanged
