@@ -10,7 +10,7 @@
 //!
 //! Two kernel command line words shape the run. `qemu_driver.depth=<entries>` sets the depth of
 //! both ring pairs (64 by default; 2 is the smallest, and wraps every ring within the run).
-//! `qemu_driver.page_bytes=<bytes>` sets the memory page size the controller is configured for
+//! `qemu_driver.page_size_bytes=<bytes>` sets the memory page size the controller is configured for
 //! (4096 by default). A page larger than the host's 4 KiB page comes from a 2 MiB huge page, which
 //! is physically contiguous, so process 1 reserves eight of them first.
 //!
@@ -114,7 +114,7 @@ mod linux {
     #[derive(Clone, Copy)]
     struct Shape {
         depth: u16,
-        page_bytes: u64,
+        page_size_bytes: u64,
         memory_page: PageSize,
     }
 
@@ -122,20 +122,20 @@ mod linux {
         fn from_command_line() -> Outcome<Self> {
             let line = fs::read_to_string("/proc/cmdline").unwrap_or_default();
             let mut depth = DEFAULT_DEPTH;
-            let mut page_bytes = DEFAULT_PAGE_BYTES;
+            let mut page_size_bytes = DEFAULT_PAGE_BYTES;
             for word in line.split_whitespace() {
                 if let Some(value) = word.strip_prefix("qemu_driver.depth=") {
                     depth = value.parse().map_err(|_| format!("bad depth {value:?}"))?;
-                } else if let Some(value) = word.strip_prefix("qemu_driver.page_bytes=") {
-                    page_bytes = value
+                } else if let Some(value) = word.strip_prefix("qemu_driver.page_size_bytes=") {
+                    page_size_bytes = value
                         .parse()
                         .map_err(|_| format!("bad page size {value:?}"))?;
                 }
             }
             let shape = Shape {
                 depth,
-                page_bytes,
-                memory_page: PageSize::new(page_bytes).map_err(|error| error.to_string())?,
+                page_size_bytes,
+                memory_page: PageSize::new(page_size_bytes).map_err(|error| error.to_string())?,
             };
             if shape.depth < 2 {
                 return Err(format!(
@@ -143,14 +143,17 @@ mod linux {
                     shape.depth
                 ));
             }
-            if u64::from(shape.depth) * 64 > shape.page_bytes {
+            if u64::from(shape.depth) * 64 > shape.page_size_bytes {
                 return Err(format!(
                     "a depth of {} does not fit one ring in a {}-byte page",
-                    shape.depth, shape.page_bytes
+                    shape.depth, shape.page_size_bytes
                 ));
             }
-            if !(HOST_PAGE_BYTES..=HUGE_PAGE_BYTES).contains(&shape.page_bytes) {
-                return Err(format!("no memory for {}-byte pages", shape.page_bytes));
+            if !(HOST_PAGE_BYTES..=HUGE_PAGE_BYTES).contains(&shape.page_size_bytes) {
+                return Err(format!(
+                    "no memory for {}-byte pages",
+                    shape.page_size_bytes
+                ));
             }
             Ok(shape)
         }
@@ -158,12 +161,12 @@ mod linux {
         /// Refuse a shape the controller cannot take.
         fn check_against(self, capabilities: Capabilities) -> Outcome<()> {
             if !(capabilities.minimum_page_size_bytes()..=capabilities.maximum_page_size_bytes())
-                .contains(&self.page_bytes)
+                .contains(&self.page_size_bytes)
                 || capabilities.maximum_queue_entries() < u32::from(self.depth)
             {
                 return Err(format!(
                     "the controller takes no {}-byte page or no ring of {} entries",
-                    self.page_bytes, self.depth
+                    self.page_size_bytes, self.depth
                 ));
             }
             Ok(())
@@ -236,9 +239,9 @@ mod linux {
 
     impl DirectMemoryPage {
         /// A host page for a 4 KiB controller page; a huge page, of which the controller uses
-        /// the first `page_bytes`, for anything larger.
-        fn new(page_bytes: u64) -> Outcome<Self> {
-            let (mapped_bytes, flags) = if page_bytes == HOST_PAGE_BYTES {
+        /// the first `page_size_bytes`, for anything larger.
+        fn new(page_size_bytes: u64) -> Outcome<Self> {
+            let (mapped_length_bytes, flags) = if page_size_bytes == HOST_PAGE_BYTES {
                 (HOST_PAGE_BYTES, MAP_PRIVATE_ANONYMOUS_POPULATE)
             } else {
                 (
@@ -250,7 +253,7 @@ mod linux {
             let mapped_virtual_address = unsafe {
                 mmap(
                     core::ptr::null_mut(),
-                    mapped_bytes as usize,
+                    mapped_length_bytes as usize,
                     PROTECTION_READ_WRITE,
                     flags,
                     -1,
@@ -259,22 +262,22 @@ mod linux {
             };
             if mapped_virtual_address as isize == -1 {
                 return Err(format!(
-                    "mmap of {mapped_bytes} bytes for the controller failed (no huge pages?)"
+                    "mmap of {mapped_length_bytes} bytes for the controller failed (no huge pages?)"
                 ));
             }
-            // SAFETY: `mapped_virtual_address` is the mapping just made, `mapped_bytes` long.
-            if unsafe { mlock(mapped_virtual_address, mapped_bytes as usize) } != 0 {
+            // SAFETY: `mapped_virtual_address` is the mapping just made, `mapped_length_bytes` long.
+            if unsafe { mlock(mapped_virtual_address, mapped_length_bytes as usize) } != 0 {
                 return Err("mlock of a page for the controller failed".into());
             }
             let virtual_address = mapped_virtual_address.cast::<u32>();
             let physical_address = physical_address_of(virtual_address as u64)?;
-            if physical_address % page_bytes != 0 {
+            if physical_address % page_size_bytes != 0 {
                 return Err(format!("page at {physical_address:#x} is not aligned"));
             }
             Ok(DirectMemoryPage {
                 virtual_address,
                 physical_address,
-                length_bytes: page_bytes,
+                length_bytes: page_size_bytes,
             })
         }
 
@@ -424,8 +427,8 @@ mod linux {
         fn new(queue_id: u16, shape: Shape) -> Outcome<Self> {
             Ok(QueuePair {
                 queue_id,
-                submission_memory: DirectMemoryPage::new(shape.page_bytes)?,
-                completion_memory: DirectMemoryPage::new(shape.page_bytes)?,
+                submission_memory: DirectMemoryPage::new(shape.page_size_bytes)?,
+                completion_memory: DirectMemoryPage::new(shape.page_size_bytes)?,
                 submission: SubmissionQueue::new(shape.depth),
                 completion: CompletionQueue::new(shape.depth),
                 depth: shape.depth,
@@ -631,11 +634,11 @@ mod linux {
         let _ = writeln!(
             out,
             "qemu_driver: enabled, CC {configuration:#010x}, {}-byte pages, rings of {}",
-            shape.page_bytes, shape.depth
+            shape.page_size_bytes, shape.depth
         );
 
         let mut ids = CommandIdSet::<1>::new();
-        let identify = DirectMemoryPage::new(shape.page_bytes)?;
+        let identify = DirectMemoryPage::new(shape.page_size_bytes)?;
         let identify_physical_address = identify.physical_address;
         admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::identify(
@@ -651,7 +654,7 @@ mod linux {
             out,
             "qemu_driver: namespace identifiers up to {}, transfers up to {} bytes",
             controller.maximum_namespace_id,
-            controller.maximum_data_transfer_bytes(capabilities.minimum_page_size_bytes())
+            controller.maximum_data_transfer_size_bytes(capabilities.minimum_page_size_bytes())
         );
         admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::identify(
@@ -727,7 +730,7 @@ mod linux {
         shape: Shape,
     ) -> Outcome<()> {
         let mut ids = CommandIdSet::<1>::new();
-        let data = DirectMemoryPage::new(shape.page_bytes)?;
+        let data = DirectMemoryPage::new(shape.page_size_bytes)?;
         let data_physical_address = data.physical_address;
         let transfer = |block, direction| {
             move |command_id| {

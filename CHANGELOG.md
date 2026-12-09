@@ -3,6 +3,10 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.8
+
+- Breaking: every accessor, field, variant field and parameter that counts bytes puts a quantity word before `_bytes`. `PageSize::bytes` is `size_bytes`, and the `bytes` field of `PageSizeError::NotPowerOfTwo` and `OutOfRange` is `size_bytes`. `unit_bytes` is `unit_size_bytes`, `logical_block_bytes` is `logical_block_size_bytes` and `metadata_bytes` is `metadata_size_bytes`, in the error variants too. `IdentifyController::maximum_data_transfer_bytes` is `maximum_data_transfer_size_bytes`. The `qemu_driver.page_bytes` example option is `qemu_driver.page_size_bytes`. The reader sees which kind of count a name holds without opening its type.
+
 ## 0.1.0-pre.7
 
 - Breaking: names ruled 2026-12-03. The word is `id` everywhere in a name, also inside an expanded

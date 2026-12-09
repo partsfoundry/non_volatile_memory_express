@@ -63,7 +63,7 @@ pub fn physical_region_page_pair(
     page_size: PageSize,
 ) -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> {
     let pages = pages_touched(base_physical_address, length_bytes, page_size)?;
-    let page_size_bytes = page_size.bytes();
+    let page_size_bytes = page_size.size_bytes();
     match pages {
         1 => Ok(PhysicalRegionPagePair {
             first_entry: base_physical_address,
@@ -95,7 +95,7 @@ fn pages_touched(
     if length_bytes == 0 {
         return Err(PhysicalRegionPageError::EmptyTransfer);
     }
-    let offset = base_physical_address & (page_size.bytes() - 1);
+    let offset = base_physical_address & (page_size.size_bytes() - 1);
     let end =
         offset
             .checked_add(length_bytes)
@@ -103,7 +103,7 @@ fn pages_touched(
                 base_physical_address,
                 length_bytes,
             })?;
-    Ok(end.div_ceil(page_size.bytes()))
+    Ok(end.div_ceil(page_size.size_bytes()))
 }
 
 /// **Physical Region Page list**: the PRP1 and PRP2 of one transfer of `length_bytes` at physical
@@ -116,7 +116,7 @@ fn pages_touched(
 ///
 /// Each entry is a host `u64`, and the controller reads little-endian 64-bit entries, so a caller
 /// on a big-endian host writes each entry's `to_le_bytes` to the list memory instead. A
-/// page-aligned list holds `page_size.bytes() / 8` entries: a 4 KiB page carries up to 513 pages.
+/// page-aligned list holds `page_size.size_bytes() / 8` entries: a 4 KiB page carries up to 513 pages.
 ///
 /// # Errors
 ///
@@ -159,7 +159,7 @@ pub fn physical_region_page_list(
     if pages <= 2 {
         return physical_region_page_pair(base_physical_address, length_bytes, page_size);
     }
-    let page_size_bytes = page_size.bytes();
+    let page_size_bytes = page_size.size_bytes();
     // Every page after the first takes one entry, and the entries must stay in the list's page.
     let entries = pages - 1;
     if list_physical_address % 8 != 0 {

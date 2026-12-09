@@ -12,7 +12,7 @@ diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
 +++ b/src/physical_region_page.rs
 @@ -165,7 +165,7 @@ pub fn physical_region_page_list(
      }
-     let page_size_bytes = page_size.bytes();
+     let page_size_bytes = page_size.size_bytes();
      // Every page after the first takes one entry, and the entries must stay in the list's page.
 -    let entries = pages - 1;
 +    let entries = pages;

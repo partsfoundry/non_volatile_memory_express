@@ -12,9 +12,9 @@ diff --git a/src/identify.rs b/src/identify.rs
 @@ -178,10 +178,7 @@ impl IdentifyNamespace {
              });
          }
-         let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+         let logical_blocks = unit_size_bytes >> self.logical_block_size_shift;
 -        u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
--            unit_bytes,
+-            unit_size_bytes,
 -            logical_blocks,
 -        })
 +        Ok(logical_blocks as u16)

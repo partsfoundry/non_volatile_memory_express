@@ -235,8 +235,8 @@ fn a_transfer_command_names_only_logical_blocks_the_namespace_has() {
         let starting_logical_block = u64::from(dwords[10]) | u64::from(dwords[11]) << 32;
         let blocks = u64::from(dwords[12] & 0xffff) + 1;
         assert_eq!(blocks, u64::from(blocks_per_transfer));
-        let logical_block_bytes = 4096 / u64::from(blocks_per_transfer);
-        let namespace_blocks = namespace.capacity_bytes() / logical_block_bytes;
+        let logical_block_size_bytes = 4096 / u64::from(blocks_per_transfer);
+        let namespace_blocks = namespace.capacity_bytes() / logical_block_size_bytes;
         assert!(starting_logical_block + blocks <= namespace_blocks);
     }
 }
@@ -293,7 +293,7 @@ fn identify_parse_accepts_exactly_the_formats_without_metadata() {
         Err(error) if (9..=12).contains(&shift) => assert_eq!(
             error,
             IdentifyError::MetadataNotSupported {
-                metadata_bytes: metadata,
+                metadata_size_bytes: metadata,
                 logical_block_size_shift: shift
             }
         ),
@@ -337,7 +337,7 @@ fn identify_controller_parse_is_total_and_reads_its_bytes() {
 
     let page_shift: u32 = kani::any();
     kani::assume((12..=27).contains(&page_shift));
-    let limit = controller.maximum_data_transfer_bytes(1 << page_shift);
+    let limit = controller.maximum_data_transfer_size_bytes(1 << page_shift);
     let exponent = u32::from(data[77]);
     if exponent == 0 || exponent + page_shift >= 64 {
         assert_eq!(limit, u64::MAX);
@@ -399,7 +399,7 @@ fn controller_configuration_round_trips_the_page_size() {
     match PageSize::new(page_size_bytes) {
         Ok(page_size) => {
             assert!(nameable);
-            assert_eq!(page_size.bytes(), page_size_bytes);
+            assert_eq!(page_size.size_bytes(), page_size_bytes);
             let configuration = enabled_controller_configuration(page_size);
             assert_eq!(1u64 << (12 + ((configuration >> 7) & 0xf)), page_size_bytes);
             assert_eq!(configuration & !(0xf << 7), 0x0046_0001);
@@ -602,18 +602,21 @@ fn blocks_per_transfer_never_truncates_the_count() {
         }
         Err(NamespaceError::ZeroUnitBytes) => assert_eq!(unit, 0),
         Err(NamespaceError::UnitNotWholeLogicalBlocks {
-            unit_bytes,
-            logical_block_bytes,
+            unit_size_bytes,
+            logical_block_size_bytes,
         }) => {
             assert!(unit != 0 && unit % (1 << shift) != 0);
-            assert_eq!((unit_bytes, logical_block_bytes), (unit, 1 << shift));
+            assert_eq!(
+                (unit_size_bytes, logical_block_size_bytes),
+                (unit, 1 << shift)
+            );
         }
         Err(NamespaceError::TooManyLogicalBlocks {
-            unit_bytes,
+            unit_size_bytes,
             logical_blocks,
         }) => {
             assert!(unit % (1 << shift) == 0 && unit >> shift > u64::from(u16::MAX));
-            assert_eq!((unit_bytes, logical_blocks), (unit, unit >> shift));
+            assert_eq!((unit_size_bytes, logical_blocks), (unit, unit >> shift));
         }
         Err(_) => panic!("blocks_per_transfer refuses with no other error"),
     }

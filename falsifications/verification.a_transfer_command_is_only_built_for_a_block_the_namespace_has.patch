@@ -18,6 +18,6 @@ diff --git a/src/namespace.rs b/src/namespace.rs
 -        match block
 -            .checked_add(1)
 +        match Some(block)
-             .and_then(|end_block| end_block.checked_mul(self.unit_bytes))
+             .and_then(|end_block| end_block.checked_mul(self.unit_size_bytes))
          {
              Some(end) => end <= self.capacity_bytes,

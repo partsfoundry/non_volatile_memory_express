@@ -56,11 +56,11 @@ fuzz_target!(|data: &[u8]| {
             return;
         }
         Err(IdentifyError::MetadataNotSupported {
-            metadata_bytes,
+            metadata_size_bytes,
             logical_block_size_shift,
             ..
         }) => {
-            assert!(metadata_bytes != 0 && (9..=12).contains(&logical_block_size_shift));
+            assert!(metadata_size_bytes != 0 && (9..=12).contains(&logical_block_size_shift));
             return;
         }
         Err(error) => panic!("an error the parse does not document: {error}"),

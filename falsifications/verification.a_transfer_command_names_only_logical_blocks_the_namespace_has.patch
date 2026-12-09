@@ -1,7 +1,7 @@
 Falsifies `non_volatile_memory_express::verification::a_transfer_command_names_only_logical_blocks_the_namespace_has`.
 
 The defect: `Namespace::transfer_command` computes the starting logical block as if every format
-had 512-byte logical blocks, multiplying the block number by `unit_bytes / 512` instead of by the
+had 512-byte logical blocks, multiplying the block number by `unit_size_bytes / 512` instead of by the
 stored `blocks_per_transfer`. On a namespace formatted with 4096-byte logical blocks the command
 then names a logical block eight times too far along, while the byte bound still passes.
 
@@ -11,11 +11,11 @@ diff --git a/src/namespace.rs b/src/namespace.rs
 --- a/src/namespace.rs
 +++ b/src/namespace.rs
 @@ -186,7 +186,7 @@ impl Namespace {
-         // `holds_whole_block` bounds `(block + 1) * unit_bytes` by the capacity, and `unit_bytes`
+         // `holds_whole_block` bounds `(block + 1) * unit_size_bytes` by the capacity, and `unit_size_bytes`
          // is a whole multiple of `blocks_per_transfer`, so this product is at most the capacity
          // too and cannot wrap.
 -        let starting_logical_block = block * u64::from(self.blocks_per_transfer);
-+        let starting_logical_block = block * (self.unit_bytes / 512);
-         let pages =
-             physical_region_page_pair(data_physical_address, self.unit_bytes, self.memory_page)
-                 .map_err(TransferCommandError::PhysicalRegionPage)?;
++        let starting_logical_block = block * (self.unit_size_bytes / 512);
+         let pages = physical_region_page_pair(
+             data_physical_address,
+             self.unit_size_bytes,
