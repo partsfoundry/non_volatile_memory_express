@@ -49,9 +49,9 @@ pub fn parse_identify_namespace(data: &[u8]) -> Result<IdentifyNamespace, Identi
             logical_block_size_shift: format.data_shift,
         });
     }
-    if format.metadata_bytes != 0 {
+    if format.metadata_size_bytes != 0 {
         return Err(IdentifyError::MetadataNotSupported {
-            metadata_bytes: format.metadata_bytes,
+            metadata_size_bytes: format.metadata_size_bytes,
             logical_block_size_shift: format.data_shift,
         });
     }
@@ -100,14 +100,14 @@ fn selected_format(data: &[u8]) -> Result<LogicalBlockFormat, IdentifyError> {
     }
     let entry = 128 + 4 * usize::from(index);
     Ok(LogicalBlockFormat {
-        metadata_bytes: u16::from_le_bytes([data[entry], data[entry + 1]]),
+        metadata_size_bytes: u16::from_le_bytes([data[entry], data[entry + 1]]),
         data_shift: data[entry + 2],
     })
 }
 
 /// One LBA format entry, as [`selected_format`] reads it.
 struct LogicalBlockFormat {
-    metadata_bytes: u16,
+    metadata_size_bytes: u16,
     data_shift: u8,
 }
 
@@ -135,12 +135,12 @@ impl IdentifyNamespace {
     pub fn capacity_bytes(&self) -> u64 {
         self.size_in_logical_blocks << self.logical_block_size_shift
     }
-    /// How many logical blocks one `unit_bytes`-byte transfer covers, always at least 1.
+    /// How many logical blocks one `unit_size_bytes`-byte transfer covers, always at least 1.
     ///
     /// # Errors
     ///
-    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_bytes` is 0.
-    /// - [`NamespaceError::UnitNotWholeLogicalBlocks`] when `unit_bytes` is not a whole number of
+    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_size_bytes` is 0.
+    /// - [`NamespaceError::UnitNotWholeLogicalBlocks`] when `unit_size_bytes` is not a whole number of
     ///   logical blocks (the bounds of [`parse_identify_namespace`] make that impossible for a
     ///   unit that is a multiple of 4096 bytes).
     /// - [`NamespaceError::TooManyLogicalBlocks`] when the unit covers more than the 65535 logical
@@ -163,23 +163,23 @@ impl IdentifyNamespace {
     /// ));
     /// assert!(matches!(
     ///     namespace.blocks_per_transfer(1000),
-    ///     Err(NamespaceError::UnitNotWholeLogicalBlocks { logical_block_bytes: 512, .. })
+    ///     Err(NamespaceError::UnitNotWholeLogicalBlocks { logical_block_size_bytes: 512, .. })
     /// ));
     /// ```
-    pub fn blocks_per_transfer(&self, unit_bytes: u64) -> Result<u16, NamespaceError> {
-        let logical_block_bytes = 1u64 << self.logical_block_size_shift;
-        if unit_bytes == 0 {
+    pub fn blocks_per_transfer(&self, unit_size_bytes: u64) -> Result<u16, NamespaceError> {
+        let logical_block_size_bytes = 1u64 << self.logical_block_size_shift;
+        if unit_size_bytes == 0 {
             return Err(NamespaceError::ZeroUnitBytes);
         }
-        if unit_bytes & (logical_block_bytes - 1) != 0 {
+        if unit_size_bytes & (logical_block_size_bytes - 1) != 0 {
             return Err(NamespaceError::UnitNotWholeLogicalBlocks {
-                unit_bytes,
-                logical_block_bytes,
+                unit_size_bytes,
+                logical_block_size_bytes,
             });
         }
-        let logical_blocks = unit_bytes >> self.logical_block_size_shift;
+        let logical_blocks = unit_size_bytes >> self.logical_block_size_shift;
         u16::try_from(logical_blocks).map_err(|_| NamespaceError::TooManyLogicalBlocks {
-            unit_bytes,
+            unit_size_bytes,
             logical_blocks,
         })
     }
@@ -203,7 +203,7 @@ impl IdentifyNamespace {
 /// structure[77] = 5; // MDTS: 2^5 minimum pages per transfer
 /// structure[516..520].copy_from_slice(&4u32.to_le_bytes()); // NN: namespaces 1 to 4
 /// let controller = parse_identify_controller(&structure).unwrap();
-/// assert_eq!(controller.maximum_data_transfer_bytes(4096), 128 * 1024);
+/// assert_eq!(controller.maximum_data_transfer_size_bytes(4096), 128 * 1024);
 /// assert_eq!(controller.maximum_namespace_id, 4);
 /// ```
 pub fn parse_identify_controller(data: &[u8]) -> Result<IdentifyController, IdentifyError> {
@@ -229,7 +229,7 @@ pub struct IdentifyController {
     /// The Maximum Data Transfer Size (`MDTS`) as the controller wrote it: a transfer may span at
     /// most `2^maximum_data_transfer_page_shift` pages, each the controller's minimum page size
     /// (the shift counts pages, not bytes), and 0 means the controller states no limit. Read it in bytes with
-    /// [`IdentifyController::maximum_data_transfer_bytes`].
+    /// [`IdentifyController::maximum_data_transfer_size_bytes`].
     #[doc(alias = "MDTS")]
     pub maximum_data_transfer_page_shift: u8,
     /// The Number of Namespaces (`NN`): the largest namespace identifier valid on this controller.
@@ -247,7 +247,7 @@ impl IdentifyController {
     /// reach it either way. A driver keeps every transfer at or below it, whatever the page pair
     /// or list could otherwise describe.
     #[doc(alias = "MDTS")]
-    pub fn maximum_data_transfer_bytes(&self, minimum_page_size_bytes: u64) -> u64 {
+    pub fn maximum_data_transfer_size_bytes(&self, minimum_page_size_bytes: u64) -> u64 {
         match self.maximum_data_transfer_page_shift {
             0 => u64::MAX,
             exponent => 1u64.checked_shl(exponent.into()).map_or(u64::MAX, |pages| {
@@ -272,7 +272,7 @@ impl IdentifyController {
 /// structure[128..130].copy_from_slice(&8u16.to_le_bytes()); // format 0: 8 metadata bytes
 /// structure[130] = 9; // format 0: 512 data bytes
 /// let error = parse_identify_namespace(&structure).unwrap_err();
-/// assert!(matches!(error, IdentifyError::MetadataNotSupported { metadata_bytes: 8, .. }));
+/// assert!(matches!(error, IdentifyError::MetadataNotSupported { metadata_size_bytes: 8, .. }));
 /// assert_eq!(
 ///     error.to_string(),
 ///     "the namespace is formatted with 8 metadata bytes per logical block of shift 9, and \
@@ -319,7 +319,7 @@ pub enum IdentifyError {
     #[non_exhaustive]
     MetadataNotSupported {
         /// The format's Metadata Size (`MS`), in bytes per logical block; never 0.
-        metadata_bytes: u16,
+        metadata_size_bytes: u16,
         /// The format's LBA Data Size (`LBADS`), as in
         /// [`IdentifyError::UnsupportedLogicalBlockSize`].
         logical_block_size_shift: u8,
@@ -347,11 +347,11 @@ impl core::fmt::Display for IdentifyError {
                 "the namespace is formatted with a logical block size shift of {logical_block_size_shift}, outside 9 to 12"
             ),
             IdentifyError::MetadataNotSupported {
-                metadata_bytes,
+                metadata_size_bytes,
                 logical_block_size_shift,
             } => write!(
                 formatter,
-                "the namespace is formatted with {metadata_bytes} metadata bytes per logical block of shift {logical_block_size_shift}, and metadata is not supported"
+                "the namespace is formatted with {metadata_size_bytes} metadata bytes per logical block of shift {logical_block_size_shift}, and metadata is not supported"
             ),
         }
     }
@@ -373,16 +373,16 @@ pub enum NamespaceError {
     #[non_exhaustive]
     UnitNotWholeLogicalBlocks {
         /// The transfer unit, in bytes.
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         /// The namespace's logical block size, in bytes.
-        logical_block_bytes: u64,
+        logical_block_size_bytes: u64,
     },
     /// The transfer unit is not a whole multiple of the logical blocks it is said to cover, so it
     /// names no logical block size.
     #[non_exhaustive]
     UnitNotDivisible {
         /// The transfer unit, in bytes.
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         /// The logical blocks the caller said one unit covers.
         blocks_per_transfer: u16,
     },
@@ -390,7 +390,7 @@ pub enum NamespaceError {
     #[non_exhaustive]
     TooManyLogicalBlocks {
         /// The transfer unit, in bytes.
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         /// The logical blocks it covers.
         logical_blocks: u64,
     },
@@ -412,25 +412,25 @@ impl core::fmt::Display for NamespaceError {
                 write!(formatter, "the transfer unit covers 0 logical blocks")
             }
             NamespaceError::UnitNotWholeLogicalBlocks {
-                unit_bytes,
-                logical_block_bytes,
+                unit_size_bytes,
+                logical_block_size_bytes,
             } => write!(
                 formatter,
-                "a transfer unit of {unit_bytes} bytes is not a whole number of {logical_block_bytes}-byte logical blocks"
+                "a transfer unit of {unit_size_bytes} bytes is not a whole number of {logical_block_size_bytes}-byte logical blocks"
             ),
             NamespaceError::UnitNotDivisible {
-                unit_bytes,
+                unit_size_bytes,
                 blocks_per_transfer,
             } => write!(
                 formatter,
-                "a transfer unit of {unit_bytes} bytes does not divide into {blocks_per_transfer} logical blocks"
+                "a transfer unit of {unit_size_bytes} bytes does not divide into {blocks_per_transfer} logical blocks"
             ),
             NamespaceError::TooManyLogicalBlocks {
-                unit_bytes,
+                unit_size_bytes,
                 logical_blocks,
             } => write!(
                 formatter,
-                "a transfer unit of {unit_bytes} bytes covers {logical_blocks} logical blocks, more than a command counts"
+                "a transfer unit of {unit_size_bytes} bytes covers {logical_blocks} logical blocks, more than a command counts"
             ),
             NamespaceError::CapacityOverflow {
                 size_in_logical_blocks,
@@ -455,10 +455,10 @@ mod tests {
     }
 
     /// The metadata size of the format in use, read past the parse's bounds.
-    fn selected_metadata_bytes(data: &[u8]) -> Option<u16> {
+    fn selected_metadata_size_bytes(data: &[u8]) -> Option<u16> {
         selected_format(data)
             .ok()
-            .map(|format| format.metadata_bytes)
+            .map(|format| format.metadata_size_bytes)
     }
 
     #[test]
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(
             parse_identify_namespace(&data),
             Err(IdentifyError::MetadataNotSupported {
-                metadata_bytes: 16,
+                metadata_size_bytes: 16,
                 logical_block_size_shift: 12
             })
         );
@@ -555,7 +555,7 @@ mod tests {
             ),
             (
                 &IdentifyError::MetadataNotSupported {
-                    metadata_bytes: 8,
+                    metadata_size_bytes: 8,
                     logical_block_size_shift: 9,
                 },
                 "the namespace is formatted with 8 metadata bytes per logical block of shift 9, and metadata is not supported",
@@ -570,21 +570,21 @@ mod tests {
             ),
             (
                 &NamespaceError::UnitNotWholeLogicalBlocks {
-                    unit_bytes: 1000,
-                    logical_block_bytes: 512,
+                    unit_size_bytes: 1000,
+                    logical_block_size_bytes: 512,
                 },
                 "a transfer unit of 1000 bytes is not a whole number of 512-byte logical blocks",
             ),
             (
                 &NamespaceError::UnitNotDivisible {
-                    unit_bytes: 4096,
+                    unit_size_bytes: 4096,
                     blocks_per_transfer: 3,
                 },
                 "a transfer unit of 4096 bytes does not divide into 3 logical blocks",
             ),
             (
                 &NamespaceError::TooManyLogicalBlocks {
-                    unit_bytes: 1 << 25,
+                    unit_size_bytes: 1 << 25,
                     logical_blocks: 65_536,
                 },
                 "a transfer unit of 33554432 bytes covers 65536 logical blocks, more than a command counts",
@@ -680,7 +680,7 @@ mod tests {
         data[25] = 2; // NLBAF: formats 0 to 2
         assert!(parse_identify_namespace(&data).is_err());
         assert_eq!(selected_shift(&data), None);
-        assert_eq!(selected_metadata_bytes(&data), None);
+        assert_eq!(selected_metadata_size_bytes(&data), None);
         data[25] = 3; // NLBAF: formats 0 to 3
         assert_eq!(
             parse_identify_namespace(&data).map(|id| id.logical_block_size_shift),
@@ -702,7 +702,7 @@ mod tests {
         data[130] = 9; // format 0: 512 data bytes
         data[26] = 0x10; // FLBAS: format 0, bit 4 set, and no metadata
         assert!(parse_identify_namespace(&data).is_ok(), "bit 4 alone");
-        assert_eq!(selected_metadata_bytes(&data), Some(0));
+        assert_eq!(selected_metadata_size_bytes(&data), Some(0));
 
         for metadata in [1u16, 8, 64, 0x100, u16::MAX] {
             data[128..130].copy_from_slice(&metadata.to_le_bytes());
@@ -712,11 +712,11 @@ mod tests {
                     parse_identify_namespace(&data).is_err(),
                     "MS {metadata}, FLBAS {flbas:#x}"
                 );
-                assert_eq!(selected_metadata_bytes(&data), Some(metadata));
+                assert_eq!(selected_metadata_size_bytes(&data), Some(metadata));
                 assert_eq!(selected_shift(&data), Some(9), "the data shift still reads");
             }
         }
-        assert_eq!(selected_metadata_bytes(&[0u8; 383]), None);
+        assert_eq!(selected_metadata_size_bytes(&[0u8; 383]), None);
     }
 
     /// The metadata size is read from the format `FLBAS` selects, never from format 0: a format
@@ -731,7 +731,7 @@ mod tests {
         data[128..130].copy_from_slice(&8u16.to_le_bytes()); // format 0: metadata, not in use
         data[130] = 9;
         data[134] = 12; // format 1: 4096 data bytes, no metadata
-        assert_eq!(selected_metadata_bytes(&data), Some(0));
+        assert_eq!(selected_metadata_size_bytes(&data), Some(0));
         assert_eq!(
             parse_identify_namespace(&data).map(|id| id.logical_block_size_shift),
             Ok(12)
@@ -739,7 +739,7 @@ mod tests {
 
         data[128..130].copy_from_slice(&[0, 0]);
         data[132..134].copy_from_slice(&16u16.to_le_bytes()); // format 1: 16 metadata bytes
-        assert_eq!(selected_metadata_bytes(&data), Some(16));
+        assert_eq!(selected_metadata_size_bytes(&data), Some(16));
         assert!(parse_identify_namespace(&data).is_err());
     }
 
@@ -822,7 +822,7 @@ mod tests {
                 assert_eq!(
                     id.blocks_per_transfer(logical_blocks << shift),
                     Err(NamespaceError::TooManyLogicalBlocks {
-                        unit_bytes: logical_blocks << shift,
+                        unit_size_bytes: logical_blocks << shift,
                         logical_blocks
                     }),
                     "shift {shift}"
@@ -868,14 +868,32 @@ mod tests {
             maximum_data_transfer_page_shift: exponent,
             maximum_namespace_id: 1,
         };
-        assert_eq!(controller(0).maximum_data_transfer_bytes(4096), u64::MAX);
-        assert_eq!(controller(1).maximum_data_transfer_bytes(4096), 8192);
-        assert_eq!(controller(5).maximum_data_transfer_bytes(4096), 131_072);
-        assert_eq!(controller(5).maximum_data_transfer_bytes(16384), 524_288);
-        assert_eq!(controller(51).maximum_data_transfer_bytes(4096), 1 << 63);
-        assert_eq!(controller(52).maximum_data_transfer_bytes(4096), u64::MAX);
-        assert_eq!(controller(63).maximum_data_transfer_bytes(1), 1 << 63);
-        assert_eq!(controller(64).maximum_data_transfer_bytes(1), u64::MAX);
-        assert_eq!(controller(255).maximum_data_transfer_bytes(4096), u64::MAX);
+        assert_eq!(
+            controller(0).maximum_data_transfer_size_bytes(4096),
+            u64::MAX
+        );
+        assert_eq!(controller(1).maximum_data_transfer_size_bytes(4096), 8192);
+        assert_eq!(
+            controller(5).maximum_data_transfer_size_bytes(4096),
+            131_072
+        );
+        assert_eq!(
+            controller(5).maximum_data_transfer_size_bytes(16384),
+            524_288
+        );
+        assert_eq!(
+            controller(51).maximum_data_transfer_size_bytes(4096),
+            1 << 63
+        );
+        assert_eq!(
+            controller(52).maximum_data_transfer_size_bytes(4096),
+            u64::MAX
+        );
+        assert_eq!(controller(63).maximum_data_transfer_size_bytes(1), 1 << 63);
+        assert_eq!(controller(64).maximum_data_transfer_size_bytes(1), u64::MAX);
+        assert_eq!(
+            controller(255).maximum_data_transfer_size_bytes(4096),
+            u64::MAX
+        );
     }
 }

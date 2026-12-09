@@ -84,7 +84,7 @@ dd if=run/disk.img bs=4096 skip=1 count=1 | head -1
 
 Add `-accel kvm -cpu host` where the host allows it. Two more words on the `-append` line shape
 the run: `qemu_driver.depth=2` makes both ring pairs two entries deep, so every ring wraps within
-the run, and `qemu_driver.page_bytes=16384` configures the controller for a 16 KiB memory page,
+the run, and `qemu_driver.page_size_bytes=16384` configures the controller for a 16 KiB memory page,
 which the example takes from a 2 MiB huge page because it needs physically contiguous memory.
 The kernel needs `CONFIG_HUGETLBFS` for the second. The last run, QEMU 10.2.1 with an Ubuntu 7.0
 kernel and no accelerator, printed this with both words:

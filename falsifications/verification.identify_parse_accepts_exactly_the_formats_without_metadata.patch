@@ -13,9 +13,9 @@ diff --git a/src/identify.rs b/src/identify.rs
              logical_block_size_shift: format.data_shift,
          });
      }
--    if format.metadata_bytes != 0 {
+-    if format.metadata_size_bytes != 0 {
 -        return Err(IdentifyError::MetadataNotSupported {
--            metadata_bytes: format.metadata_bytes,
+-            metadata_size_bytes: format.metadata_size_bytes,
 -            logical_block_size_shift: format.data_shift,
 -        });
 -    }

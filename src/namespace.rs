@@ -50,49 +50,49 @@ pub enum Direction {
 #[non_exhaustive]
 pub struct Namespace {
     capacity_bytes: u64,
-    unit_bytes: u64,
+    unit_size_bytes: u64,
     blocks_per_transfer: u16,
     memory_page: PageSize,
 }
 
 impl Namespace {
-    /// A namespace of `capacity_bytes`, served in transfer units of `unit_bytes`, each covering
+    /// A namespace of `capacity_bytes`, served in transfer units of `unit_size_bytes`, each covering
     /// `blocks_per_transfer` logical blocks, on a controller enabled with `page_size`, for a
     /// caller that has no Identify parse to hand.
     ///
     /// # Errors
     ///
-    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_bytes` is 0.
+    /// - [`NamespaceError::ZeroUnitBytes`] when `unit_size_bytes` is 0.
     /// - [`NamespaceError::ZeroBlocksPerTransfer`] when `blocks_per_transfer` is 0.
-    /// - [`NamespaceError::UnitNotDivisible`] when `unit_bytes` is not a whole multiple of
+    /// - [`NamespaceError::UnitNotDivisible`] when `unit_size_bytes` is not a whole multiple of
     ///   `blocks_per_transfer`, since such a unit names no logical block size.
     pub fn new(
         capacity_bytes: u64,
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         blocks_per_transfer: u16,
         page_size: PageSize,
     ) -> Result<Self, NamespaceError> {
-        if unit_bytes == 0 {
+        if unit_size_bytes == 0 {
             return Err(NamespaceError::ZeroUnitBytes);
         }
         if blocks_per_transfer == 0 {
             return Err(NamespaceError::ZeroBlocksPerTransfer);
         }
-        if unit_bytes % u64::from(blocks_per_transfer) != 0 {
+        if unit_size_bytes % u64::from(blocks_per_transfer) != 0 {
             return Err(NamespaceError::UnitNotDivisible {
-                unit_bytes,
+                unit_size_bytes,
                 blocks_per_transfer,
             });
         }
         Ok(Namespace {
             capacity_bytes,
-            unit_bytes,
+            unit_size_bytes,
             blocks_per_transfer,
             memory_page: page_size,
         })
     }
 
-    /// The namespace Identify describes, served in transfer units of `unit_bytes` on a controller
+    /// The namespace Identify describes, served in transfer units of `unit_size_bytes` on a controller
     /// enabled with `page_size`.
     ///
     /// # Errors
@@ -102,10 +102,10 @@ impl Namespace {
     /// - [`NamespaceError::CapacityOverflow`] for a capacity too large for a `u64` byte count.
     pub fn from_identify(
         identify: &IdentifyNamespace,
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         page_size: PageSize,
     ) -> Result<Self, NamespaceError> {
-        let blocks_per_transfer = identify.blocks_per_transfer(unit_bytes)?;
+        let blocks_per_transfer = identify.blocks_per_transfer(unit_size_bytes)?;
         let capacity_bytes = identify
             .size_in_logical_blocks
             .checked_mul(1 << identify.logical_block_size_shift)
@@ -113,7 +113,12 @@ impl Namespace {
                 size_in_logical_blocks: identify.size_in_logical_blocks,
                 logical_block_size_shift: identify.logical_block_size_shift,
             })?;
-        Namespace::new(capacity_bytes, unit_bytes, blocks_per_transfer, page_size)
+        Namespace::new(
+            capacity_bytes,
+            unit_size_bytes,
+            blocks_per_transfer,
+            page_size,
+        )
     }
 
     /// The namespace's capacity in bytes, the word [`IdentifyNamespace::capacity_bytes`] uses for
@@ -123,8 +128,8 @@ impl Namespace {
     }
 
     /// The bytes one transfer moves, which every block number on this value counts in.
-    pub fn unit_bytes(&self) -> u64 {
-        self.unit_bytes
+    pub fn unit_size_bytes(&self) -> u64 {
+        self.unit_size_bytes
     }
 
     /// The logical blocks one transfer unit covers.
@@ -146,7 +151,7 @@ impl Namespace {
     pub fn holds_whole_block(&self, block: u64) -> bool {
         match block
             .checked_add(1)
-            .and_then(|end_block| end_block.checked_mul(self.unit_bytes))
+            .and_then(|end_block| end_block.checked_mul(self.unit_size_bytes))
         {
             Some(end) => end <= self.capacity_bytes,
             None => false,
@@ -166,7 +171,7 @@ impl Namespace {
     ///   inside the namespace ([`Namespace::holds_whole_block`]).
     /// - [`TransferCommandError::PhysicalRegionPage`] when the buffer cannot be described by a
     ///   pointer pair: one that touches more than two pages, which a page-aligned buffer with
-    ///   [`Namespace::unit_bytes`] at most twice the page size never does, or one that runs past
+    ///   [`Namespace::unit_size_bytes`] at most twice the page size never does, or one that runs past
     ///   the 64-bit bus address space.
     pub fn transfer_command(
         &self,
@@ -179,17 +184,20 @@ impl Namespace {
         if !self.holds_whole_block(block) {
             return Err(TransferCommandError::BlockOutsideNamespace {
                 block,
-                unit_bytes: self.unit_bytes,
+                unit_size_bytes: self.unit_size_bytes,
                 capacity_bytes: self.capacity_bytes,
             });
         }
-        // `holds_whole_block` bounds `(block + 1) * unit_bytes` by the capacity, and `unit_bytes`
+        // `holds_whole_block` bounds `(block + 1) * unit_size_bytes` by the capacity, and `unit_size_bytes`
         // is a whole multiple of `blocks_per_transfer`, so this product is at most the capacity
         // too and cannot wrap.
         let starting_logical_block = block * u64::from(self.blocks_per_transfer);
-        let pages =
-            physical_region_page_pair(data_physical_address, self.unit_bytes, self.memory_page)
-                .map_err(TransferCommandError::PhysicalRegionPage)?;
+        let pages = physical_region_page_pair(
+            data_physical_address,
+            self.unit_size_bytes,
+            self.memory_page,
+        )
+        .map_err(TransferCommandError::PhysicalRegionPage)?;
         let build = match direction {
             Direction::Read => Command::read,
             Direction::Write => Command::write,
@@ -214,7 +222,7 @@ pub enum TransferCommandError {
         /// The transfer unit asked for.
         block: u64,
         /// The bytes one transfer unit covers.
-        unit_bytes: u64,
+        unit_size_bytes: u64,
         /// The namespace's capacity in bytes.
         capacity_bytes: u64,
     },
@@ -227,11 +235,11 @@ impl core::fmt::Display for TransferCommandError {
         match self {
             TransferCommandError::BlockOutsideNamespace {
                 block,
-                unit_bytes,
+                unit_size_bytes,
                 capacity_bytes,
             } => write!(
                 formatter,
-                "block {block} of {unit_bytes} bytes does not lie wholly inside a namespace of \
+                "block {block} of {unit_size_bytes} bytes does not lie wholly inside a namespace of \
                  {capacity_bytes} bytes"
             ),
             TransferCommandError::PhysicalRegionPage(_) => {
@@ -298,7 +306,7 @@ mod tests {
             ),
             Err(TransferCommandError::BlockOutsideNamespace {
                 block: LAST + 1,
-                unit_bytes: 4096,
+                unit_size_bytes: 4096,
                 capacity_bytes: SIZE_BYTES
             })
         );
@@ -359,13 +367,13 @@ mod tests {
         assert_eq!(
             Namespace::new(8 << 20, 4096, 3, FOUR_KIBIBYTES),
             Err(NamespaceError::UnitNotDivisible {
-                unit_bytes: 4096,
+                unit_size_bytes: 4096,
                 blocks_per_transfer: 3
             })
         );
         let namespace = Namespace::new(8 << 20, 4096, 8, FOUR_KIBIBYTES).unwrap();
         assert_eq!(namespace.capacity_bytes(), 8 << 20);
-        assert_eq!(namespace.unit_bytes(), 4096);
+        assert_eq!(namespace.unit_size_bytes(), 4096);
         assert_eq!(namespace.blocks_per_transfer(), 8);
         assert_eq!(namespace.page_size(), FOUR_KIBIBYTES);
     }
@@ -378,7 +386,7 @@ mod tests {
         use std::string::ToString;
         let outside = TransferCommandError::BlockOutsideNamespace {
             block: 2048,
-            unit_bytes: 4096,
+            unit_size_bytes: 4096,
             capacity_bytes: 8 << 20,
         };
         assert_eq!(
@@ -408,13 +416,13 @@ mod tests {
         let identify = parse_identify_namespace(&structure).unwrap();
         let namespace = Namespace::from_identify(&identify, 4096, FOUR_KIBIBYTES).unwrap();
         assert_eq!(namespace.capacity_bytes(), 0x4000 * 512);
-        assert_eq!(namespace.unit_bytes(), 4096);
+        assert_eq!(namespace.unit_size_bytes(), 4096);
         assert_eq!(namespace.blocks_per_transfer(), 8);
         assert_eq!(
             Namespace::from_identify(&identify, 1000, FOUR_KIBIBYTES),
             Err(NamespaceError::UnitNotWholeLogicalBlocks {
-                unit_bytes: 1000,
-                logical_block_bytes: 512
+                unit_size_bytes: 1000,
+                logical_block_size_bytes: 512
             })
         );
 

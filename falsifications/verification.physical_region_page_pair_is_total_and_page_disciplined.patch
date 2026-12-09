@@ -14,8 +14,8 @@ diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
                  base_physical_address,
                  length_bytes,
              })?;
--    Ok(end.div_ceil(page_size.bytes()))
-+    Ok(end / page_size.bytes() + 1)
+-    Ok(end.div_ceil(page_size.size_bytes()))
++    Ok(end / page_size.size_bytes() + 1)
  }
  
  /// **Physical Region Page list**: the PRP1 and PRP2 of one transfer of `length_bytes` at physical

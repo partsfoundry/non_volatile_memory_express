@@ -15,10 +15,10 @@
 /// use non_volatile_memory_express::{PageSize, PageSizeError};
 ///
 /// let page_size = PageSize::new(4096)?;
-/// assert_eq!(page_size.bytes(), 4096);
+/// assert_eq!(page_size.size_bytes(), 4096);
 /// assert_eq!(page_size.shift(), 12);
-/// assert_eq!(PageSize::new(2048), Err(PageSizeError::OutOfRange { bytes: 2048 }));
-/// assert_eq!(PageSize::new(12288), Err(PageSizeError::NotPowerOfTwo { bytes: 12288 }));
+/// assert_eq!(PageSize::new(2048), Err(PageSizeError::OutOfRange { size_bytes: 2048 }));
+/// assert_eq!(PageSize::new(12288), Err(PageSizeError::NotPowerOfTwo { size_bytes: 12288 }));
 /// # Ok::<(), PageSizeError>(())
 /// ```
 #[doc(alias = "MPS")]
@@ -30,27 +30,27 @@ pub struct PageSize {
 }
 
 impl PageSize {
-    /// The page size of `bytes`.
+    /// The page size of `size_bytes`.
     ///
     /// # Errors
     ///
-    /// - [`PageSizeError::NotPowerOfTwo`] when `bytes` is not a power of two.
-    /// - [`PageSizeError::OutOfRange`] when `bytes` is a power of two below 4 KiB or above
+    /// - [`PageSizeError::NotPowerOfTwo`] when `size_bytes` is not a power of two.
+    /// - [`PageSizeError::OutOfRange`] when `size_bytes` is a power of two below 4 KiB or above
     ///   128 MiB.
-    pub const fn new(bytes: u64) -> Result<Self, PageSizeError> {
-        if !bytes.is_power_of_two() {
-            return Err(PageSizeError::NotPowerOfTwo { bytes });
+    pub const fn new(size_bytes: u64) -> Result<Self, PageSizeError> {
+        if !size_bytes.is_power_of_two() {
+            return Err(PageSizeError::NotPowerOfTwo { size_bytes });
         }
-        let shift = bytes.trailing_zeros();
+        let shift = size_bytes.trailing_zeros();
         if shift < 12 || shift > 27 {
-            return Err(PageSizeError::OutOfRange { bytes });
+            return Err(PageSizeError::OutOfRange { size_bytes });
         }
         Ok(PageSize { shift: shift as u8 })
     }
 
     /// The page size in bytes.
     #[must_use]
-    pub const fn bytes(self) -> u64 {
+    pub const fn size_bytes(self) -> u64 {
         1 << self.shift
     }
 
@@ -69,27 +69,27 @@ pub enum PageSizeError {
     /// The size is not a power of two.
     NotPowerOfTwo {
         /// The size refused, in bytes.
-        bytes: u64,
+        size_bytes: u64,
     },
     /// The size is a power of two outside 4 KiB to 128 MiB.
     OutOfRange {
         /// The size refused, in bytes.
-        bytes: u64,
+        size_bytes: u64,
     },
 }
 
 impl core::fmt::Display for PageSizeError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            PageSizeError::NotPowerOfTwo { bytes } => {
+            PageSizeError::NotPowerOfTwo { size_bytes } => {
                 write!(
                     formatter,
-                    "a page size of {bytes} bytes is not a power of two"
+                    "a page size of {size_bytes} bytes is not a power of two"
                 )
             }
-            PageSizeError::OutOfRange { bytes } => write!(
+            PageSizeError::OutOfRange { size_bytes } => write!(
                 formatter,
-                "a page size of {bytes} bytes lies outside 4 KiB to 128 MiB"
+                "a page size of {size_bytes} bytes lies outside 4 KiB to 128 MiB"
             ),
         }
     }
@@ -104,19 +104,19 @@ mod tests {
     #[test]
     fn a_page_size_accepts_exactly_the_powers_of_two_from_4_kibibytes_to_128_mebibytes() {
         for shift in 0..64 {
-            let bytes = 1u64 << shift;
-            let accepted = PageSize::new(bytes);
+            let size_bytes = 1u64 << shift;
+            let accepted = PageSize::new(size_bytes);
             if (12..=27).contains(&shift) {
-                assert_eq!(accepted.map(PageSize::bytes), Ok(bytes));
+                assert_eq!(accepted.map(PageSize::size_bytes), Ok(size_bytes));
                 assert_eq!(accepted.map(PageSize::shift), Ok(shift));
             } else {
-                assert_eq!(accepted, Err(PageSizeError::OutOfRange { bytes }));
+                assert_eq!(accepted, Err(PageSizeError::OutOfRange { size_bytes }));
             }
         }
-        for bytes in [0, 3, 4097, 12288, u64::MAX] {
+        for size_bytes in [0, 3, 4097, 12288, u64::MAX] {
             assert_eq!(
-                PageSize::new(bytes),
-                Err(PageSizeError::NotPowerOfTwo { bytes })
+                PageSize::new(size_bytes),
+                Err(PageSizeError::NotPowerOfTwo { size_bytes })
             );
         }
     }
@@ -126,11 +126,11 @@ mod tests {
         extern crate std;
         use std::string::ToString;
         assert_eq!(
-            PageSizeError::NotPowerOfTwo { bytes: 12288 }.to_string(),
+            PageSizeError::NotPowerOfTwo { size_bytes: 12288 }.to_string(),
             "a page size of 12288 bytes is not a power of two"
         );
         assert_eq!(
-            PageSizeError::OutOfRange { bytes: 2048 }.to_string(),
+            PageSizeError::OutOfRange { size_bytes: 2048 }.to_string(),
             "a page size of 2048 bytes lies outside 4 KiB to 128 MiB"
         );
     }
