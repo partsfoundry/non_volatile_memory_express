@@ -290,11 +290,11 @@ mod tests {
 
     fn pair(
         first_entry: u64,
-        second_entry: u64,
+        next_entry: u64,
     ) -> Result<PhysicalRegionPagePair, PhysicalRegionPageError> {
         Ok(PhysicalRegionPagePair {
             first_entry,
-            second_entry,
+            second_entry: next_entry,
         })
     }
 

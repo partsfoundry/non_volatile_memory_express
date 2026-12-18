@@ -321,10 +321,11 @@ mod tests {
         let mut queue = CompletionQueue::new(2);
         for lap in 0..4 {
             assert_eq!(queue.expects_phase_tag_set(), lap % 2 == 0, "lap {lap}");
-            for dword_three in [0, 1 << 16] {
+            for double_word_three in [0, 1 << 16] {
                 assert_eq!(
-                    Completion::is_phase_tag_set(dword_three) == queue.expects_phase_tag_set(),
-                    queue.is_owned(&Completion::from_dwords([0, 0, 0, dword_three]))
+                    Completion::is_phase_tag_set(double_word_three)
+                        == queue.expects_phase_tag_set(),
+                    queue.is_owned(&Completion::from_dwords([0, 0, 0, double_word_three]))
                 );
             }
             let _ = queue.pop();

@@ -1,0 +1,4 @@
+# Names whose sense adjacency cannot read, each with the reason the name is allowed.
+# The field is the public PRP2 half of PhysicalRegionPagePair, paired with first_entry; the
+# specification calls the two halves PRP1 and PRP2, so it names the second entry by position.
+physical_region_page::second_entry the public PRP2 field paired with first_entry, not an instance ordinal

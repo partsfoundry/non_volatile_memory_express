@@ -75,22 +75,22 @@ fn submission_push_stays_in_bounds() {
 #[kani::proof]
 fn distinct_doorbells_never_collide() {
     let first_queue_id: u16 = kani::any();
-    let second_queue_id: u16 = kani::any();
+    let other_queue_id: u16 = kani::any();
     let first_role = if kani::any() {
         Doorbell::SubmissionTail
     } else {
         Doorbell::CompletionHead
     };
-    let second_role = if kani::any() {
+    let other_role = if kani::any() {
         Doorbell::SubmissionTail
     } else {
         Doorbell::CompletionHead
     };
     let capabilities = Capabilities::new(kani::any());
-    if (first_queue_id, first_role) != (second_queue_id, second_role) {
+    if (first_queue_id, first_role) != (other_queue_id, other_role) {
         assert!(
             capabilities.doorbell(first_queue_id, first_role)
-                != capabilities.doorbell(second_queue_id, second_role)
+                != capabilities.doorbell(other_queue_id, other_role)
         );
     }
 }
@@ -452,14 +452,14 @@ fn a_shutdown_notification_changes_only_its_field() {
     );
 }
 
-/// Falsification: replayable `falsifications/verification.completion_decode_is_total_and_rebuilds_dword_three.patch`
+/// Falsification: replayable `falsifications/verification.completion_decode_is_total_and_rebuilds_double_word_three.patch`
 /// **The completion status decoder is total and reads exactly the specification's bit
 /// positions**, for any four dwords a controller may write. The status field is the 15 bits above
 /// the phase tag, the phase tag is bit 16, and together with the command identifier they rebuild
 /// dword 3 exactly, so no bit of it is dropped, doubled or read from the wrong place. A zero
 /// status is success, and only an all-zero field is.
 #[kani::proof]
-fn completion_decode_is_total_and_rebuilds_dword_three() {
+fn completion_decode_is_total_and_rebuilds_double_word_three() {
     let dwords: [u32; 4] = kani::any();
     let completion = Completion::from_dwords(dwords);
 
@@ -487,8 +487,8 @@ fn completion_decode_is_total_and_rebuilds_dword_three() {
 /// one the full decode gives.
 #[kani::proof]
 fn completion_status_parts_rebuild_the_status_field() {
-    let dword_three: u32 = kani::any();
-    let completion = Completion::from_dwords([0, 0, 0, dword_three]);
+    let double_word_three: u32 = kani::any();
+    let completion = Completion::from_dwords([0, 0, 0, double_word_three]);
 
     assert!(completion.status_code_type() < 1 << 3);
     assert!(completion.command_retry_delay_selector() < 1 << 2);
@@ -498,8 +498,11 @@ fn completion_status_parts_rebuild_the_status_field() {
         | u16::from(completion.has_more_status_information()) << 13
         | u16::from(completion.is_retry_refused()) << 14;
     assert_eq!(rebuilt, completion.status);
-    assert_eq!(completion.is_success(), dword_three >> 17 == 0);
-    assert_eq!(Completion::is_phase_tag_set(dword_three), completion.phase);
+    assert_eq!(completion.is_success(), double_word_three >> 17 == 0);
+    assert_eq!(
+        Completion::is_phase_tag_set(double_word_three),
+        completion.phase
+    );
 }
 
 /// Falsification: replayable `falsifications/verification.no_command_identifier_releases_twice.patch`

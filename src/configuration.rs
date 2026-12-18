@@ -144,8 +144,8 @@ mod tests {
         // exact same `u32` for every page size the function accepts.
         let fields = [1u32, 0xf << 7, 6 << 16, 4 << 20];
         for (index, first) in fields.iter().enumerate() {
-            for second in &fields[index + 1..] {
-                assert_eq!(first & second, 0);
+            for other in &fields[index + 1..] {
+                assert_eq!(first & other, 0);
             }
         }
     }

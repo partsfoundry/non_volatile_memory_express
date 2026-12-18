@@ -93,15 +93,15 @@ impl Command {
         command_id: CommandId,
         namespace_id: u32,
         first_entry: u64,
-        second_entry: u64,
+        next_entry: u64,
     ) -> Self {
         let mut dwords = [0u32; 16];
         dwords[0] = opcode as u32 | (command_id.get() as u32) << 16;
         dwords[1] = namespace_id;
         dwords[6] = first_entry as u32;
         dwords[7] = (first_entry >> 32) as u32;
-        dwords[8] = second_entry as u32;
-        dwords[9] = (second_entry >> 32) as u32;
+        dwords[8] = next_entry as u32;
+        dwords[9] = (next_entry >> 32) as u32;
         Command(dwords)
     }
 
@@ -450,8 +450,8 @@ impl Command {
     #[must_use]
     pub fn to_le_bytes(&self) -> [u8; 64] {
         let mut bytes = [0u8; 64];
-        for (chunk, dword) in bytes.chunks_exact_mut(4).zip(self.0) {
-            chunk.copy_from_slice(&dword.to_le_bytes());
+        for (chunk, double_word) in bytes.chunks_exact_mut(4).zip(self.0) {
+            chunk.copy_from_slice(&double_word.to_le_bytes());
         }
         bytes
     }
@@ -486,7 +486,7 @@ impl Command {
 /// constant. The constant-assertion lint is off on purpose: the assertion is constant by
 /// construction, and the compiler checking it is its job.
 #[allow(clippy::assertions_on_constants, clippy::eq_op, dead_code)]
-const QUEUE_DWORD_FIELDS_DO_NOT_OVERLAP: () = assert!(0xffffu32 + (0xffff << 16) == u32::MAX);
+const QUEUE_DOUBLE_WORD_FIELDS_DO_NOT_OVERLAP: () = assert!(0xffffu32 + (0xffff << 16) == u32::MAX);
 
 #[cfg(test)]
 mod tests {
@@ -500,10 +500,10 @@ mod tests {
         IoQueueId::new(value).expect("a test names an I/O queue")
     }
 
-    fn pages(first_entry: u64, second_entry: u64) -> PhysicalRegionPagePair {
+    fn pages(first_entry: u64, next_entry: u64) -> PhysicalRegionPagePair {
         PhysicalRegionPagePair {
             first_entry,
-            second_entry,
+            second_entry: next_entry,
         }
     }
 
@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn the_second_entry_lands_in_dwords_eight_and_nine() {
+    fn the_next_entry_lands_in_dwords_eight_and_nine() {
         let command = Command::read(id(1), 1, 0, 1, pages(0x1000, 0x2_0000_3000));
         assert_eq!(
             (command.0[8], command.0[9]),
@@ -572,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn an_identify_command_names_its_structure_in_dword_ten() {
+    fn an_identify_command_names_its_structure_in_double_word_ten() {
         let command = Command::identify(
             id(3),
             CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER,
@@ -685,10 +685,10 @@ mod tests {
     }
 
     #[test]
-    fn the_byte_form_puts_each_dword_little_endian_in_order() {
+    fn the_byte_form_puts_each_double_word_little_endian_in_order() {
         let mut dwords = [0u32; 16];
-        for (index, dword) in dwords.iter_mut().enumerate() {
-            *dword = 0x0403_0201 + 0x1010_1010 * index as u32;
+        for (index, double_word) in dwords.iter_mut().enumerate() {
+            *double_word = 0x0403_0201 + 0x1010_1010 * index as u32;
         }
         let bytes = Command(dwords).to_le_bytes();
         for (index, chunk) in bytes.chunks_exact(4).enumerate() {

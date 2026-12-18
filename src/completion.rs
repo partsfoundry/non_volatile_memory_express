@@ -95,7 +95,7 @@ impl Completion {
     /// ```
     #[must_use]
     pub fn from_le_bytes(bytes: [u8; 16]) -> Self {
-        let dword = |index: usize| {
+        let double_word = |index: usize| {
             u32::from_le_bytes([
                 bytes[4 * index],
                 bytes[4 * index + 1],
@@ -103,7 +103,12 @@ impl Completion {
                 bytes[4 * index + 3],
             ])
         };
-        Self::from_dwords([dword(0), dword(1), dword(2), dword(3)])
+        Self::from_dwords([
+            double_word(0),
+            double_word(1),
+            double_word(2),
+            double_word(3),
+        ])
     }
 
     /// True when the phase tag (`P`, bit 16) of a completion entry's dword 3 is set, read before
@@ -113,8 +118,8 @@ impl Completion {
     /// identifier.
     #[doc(alias = "P")]
     #[doc(alias = "phase tag")]
-    pub fn is_phase_tag_set(dword_three: u32) -> bool {
-        dword_three & (1 << 16) != 0
+    pub fn is_phase_tag_set(double_word_three: u32) -> bool {
+        double_word_three & (1 << 16) != 0
     }
 
     /// True when the whole status field is 0: Successful Completion of the generic code type,
@@ -201,9 +206,9 @@ mod tests {
     /// Each part of the status field reads its own bits of dword 3 and only those: one field set
     /// to all ones at a time, with every other bit of the status clear.
     #[test]
-    fn each_status_part_reads_its_own_bits_of_dword_three() {
-        let parts = |dword_three: u32| {
-            let completion = Completion::from_dwords([0, 0, 0, dword_three]);
+    fn each_status_part_reads_its_own_bits_of_double_word_three() {
+        let parts = |double_word_three: u32| {
+            let completion = Completion::from_dwords([0, 0, 0, double_word_three]);
             (
                 completion.is_success(),
                 completion.status_code(),
@@ -226,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn the_byte_form_reads_each_dword_little_endian_in_order() {
+    fn the_byte_form_reads_each_double_word_little_endian_in_order() {
         let bytes: [u8; 16] = core::array::from_fn(|index| index as u8 + 1);
         assert_eq!(
             Completion::from_le_bytes(bytes),
@@ -235,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn the_phase_of_dword_three_is_bit_16_alone() {
+    fn the_phase_of_double_word_three_is_bit_16_alone() {
         assert!(Completion::is_phase_tag_set(1 << 16));
         assert!(!Completion::is_phase_tag_set(!(1 << 16)));
         assert!(Completion::is_phase_tag_set(u32::MAX));
