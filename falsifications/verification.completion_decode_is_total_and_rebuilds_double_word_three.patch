@@ -1,4 +1,4 @@
-Falsifies `non_volatile_memory_express::verification::completion_decode_is_total_and_rebuilds_dword_three`.
+Falsifies `non_volatile_memory_express::verification::completion_decode_is_total_and_rebuilds_double_word_three`.
 
 The defect: `Completion::from_dwords` reads the status field from bit 16, one bit low, so the phase tag
 becomes the status's lowest bit and every fresh completion on the first lap looks like an error.

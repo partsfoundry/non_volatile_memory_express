@@ -456,9 +456,9 @@ mod linux {
                 .submission
                 .push()
                 .ok_or("the submission ring is full")?;
-            for (index, dword) in command.as_dwords().iter().enumerate() {
+            for (index, double_word) in command.as_dwords().iter().enumerate() {
                 self.submission_memory
-                    .write_u32(usize::from(slot) * 64 + index * 4, *dword);
+                    .write_u32(usize::from(slot) * 64 + index * 4, *double_word);
             }
             fence(Ordering::SeqCst); // the entry before the tail doorbell
             let tail = u32::from(self.submission.tail());
@@ -469,12 +469,12 @@ mod linux {
 
             let entry = usize::from(self.completion.head()) * 16;
             let started = Instant::now();
-            let dword_three = loop {
-                let dword_three = self.completion_memory.read_u32(entry + 12);
-                if Completion::is_phase_tag_set(dword_three)
+            let double_word_three = loop {
+                let double_word_three = self.completion_memory.read_u32(entry + 12);
+                if Completion::is_phase_tag_set(double_word_three)
                     == self.completion.expects_phase_tag_set()
                 {
-                    break dword_three;
+                    break double_word_three;
                 }
                 if started.elapsed() > COMMAND_TIMEOUT {
                     return Err(format!(
@@ -490,7 +490,7 @@ mod linux {
                 self.completion_memory.read_u32(entry),
                 self.completion_memory.read_u32(entry + 4),
                 self.completion_memory.read_u32(entry + 8),
-                dword_three,
+                double_word_three,
             ]);
             if !self.completion.is_owned(&done) || done.submission_queue_id != self.queue_id {
                 return Err(format!("a completion for another queue: {done:?}"));

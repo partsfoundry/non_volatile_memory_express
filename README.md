@@ -62,9 +62,9 @@ assert_eq!(read.as_dwords()[1], 1);
 // the expected phase, issue a read barrier, then read dwords 0 to 2. Here the controller reports
 // submission queue head 1 (it consumed the command in slot 0) for submission queue 1, and echoes
 // command identifier 1 with status 0.
-let dword_three = 1 | (1 << 16);
-assert_eq!(Completion::is_phase_tag_set(dword_three), completion_queue.expects_phase_tag_set());
-let done = Completion::from_dwords([0, 0, 1 | (1 << 16), dword_three]);
+let double_word_three = 1 | (1 << 16);
+assert_eq!(Completion::is_phase_tag_set(double_word_three), completion_queue.expects_phase_tag_set());
+let done = Completion::from_dwords([0, 0, 1 | (1 << 16), double_word_three]);
 assert!(completion_queue.is_owned(&done)); // the phase tag only
 // Ownership says the entry is fresh, not that it answers a command this driver issued: match the
 // identifiers against the commands in flight.
@@ -139,7 +139,7 @@ module:
 - `a_shutdown_notification_changes_only_its_field`: for any configuration word,
   `controller_configuration_with_shutdown_notification` leaves the Shutdown Notification field at the normal value
   01b, whatever it held, and keeps every other bit; the two Shutdown Status bits sit at bits 2:3.
-- `completion_decode_is_total_and_rebuilds_dword_three`: for any four dwords, the command
+- `completion_decode_is_total_and_rebuilds_double_word_three`: for any four dwords, the command
   identifier, the phase tag and the 15-bit status field rebuild dword 3 exactly, so the decode
   loses no bit, doubles none and reads none from the wrong place.
 - `completion_status_parts_rebuild_the_status_field`: for any dword 3, the status code, the code
