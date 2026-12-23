@@ -1,6 +1,8 @@
 target/
 mutants.out
 mutants.out.old
+/run/
+/vmlinuz
 
 # A lane's notes and drafts, kept beside its worktree. Nothing here is source.
 /scratchpad/

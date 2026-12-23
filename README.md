@@ -9,22 +9,33 @@ The queue mechanics of an `NVMe` (Non-Volatile Memory Express) driver, as pure l
 register field decode, command building, submission and completion ring arithmetic with the phase
 tag, doorbell addressing, Physical Region Page (PRP) construction and Identify namespace and
 controller parsing.
-It follows revision 1.4 of the `NVMe` base specification. Every section number in this crate's
-documentation is that revision's. The crate is `no_std`, needs no allocator and performs no I/O.
+A logical block address (LBA) numbers the fixed-size blocks of a namespace, counting from 0.
+It follows revision 1.4 of the `NVMe` base specification, with one exception. The upper format
+index bits of Formatted LBA Size (`FLBAS`) and the Number of Unique Attribute LBA Formats
+(`NULBAF`) field come from the Non-Volatile Memory (NVM) Command Set Specification 1.1 (section
+5.5 and figures 114 and 176). Every other section number in this crate's documentation is
+revision 1.4's. The crate is `no_std`, needs no allocator and performs no I/O.
 You supply the volatile memory-mapped input/output (MMIO) accessors, the direct memory access (DMA)
 memory and the timing (reset, enable, timeouts). The crate computes every value you write and
 checks every value the controller hands back.
 
 A PRP entry is a physical address of one page of a transfer's data. A command carries two of them,
 PRP1 and PRP2. A longer transfer points PRP2 at a list of more entries, which
-`physical_region_page_list` builds. A logical block address (LBA) numbers the fixed-size blocks of a namespace, counting from 0.
-A block is the unit of storage a controller exposes.
+`physical_region_page_list` builds. A block is the unit of storage a controller exposes. A transfer
+unit is the number of bytes one transfer command carries.
 
 ## EXAMPLES
 
-To build and test, install Rust 1.85 or newer (for example with `rustup`), then run `cargo build`
-and `cargo test` from the crate's directory. The test run also compiles the example below as a
-documentation test.
+To build and test, install Rust 1.85 or newer (for example with `rustup`:
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, then `rustup default stable`).
+Install a C compiler and linker too (on Ubuntu, the `build-essential` package). Then run
+`cargo build` and `cargo test` from the crate's directory. The test run also compiles the example
+below as a documentation test.
+
+The crate is not yet published (`publish = false` in `Cargo.toml`). Depend on it by Git with
+`cargo add --git https://github.com/partsfoundry/non_volatile_memory_express non_volatile_memory_express`,
+or with the newest pre-release tag, and read its documentation with `cargo doc --open`; `docs.rs`
+has no page until publish.
 
 ```rust
 use non_volatile_memory_express::{
@@ -32,7 +43,7 @@ use non_volatile_memory_express::{
     SubmissionQueue, admin_queue_attributes, physical_region_page_pair,
 };
 
-# fn main() -> Result<(), Box<dyn core::error::Error>> {
+fn main() -> Result<(), Box<dyn core::error::Error>> {
 // The controller's Capabilities register, read from offset 0 of BAR0. This one reports a Doorbell
 // Stride of 0.
 let capabilities = Capabilities::new(0x0040_0000_0f00_07ff);
@@ -74,8 +85,8 @@ assert!(done.submission_queue_id == 1 && done.command_id == command_id && done.i
 submission_queue.record_head(done.submission_queue_head)?;
 // Write the new head to `capabilities.doorbell(1, Doorbell::CompletionHead)`.
 assert_eq!(completion_queue.pop(), 1);
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 `examples/software_controller.rs` runs the whole loop against a controller modeled over two
@@ -95,9 +106,9 @@ To run the proofs, install Kani as its
 [installation guide](https://model-checking.github.io/kani/install-guide.html) says:
 `cargo install --locked kani-verifier --version 0.68.0`, then `cargo kani setup` once (it
 downloads a pinned nightly toolchain). Run `cargo kani` from the crate's directory. The harnesses
-pass on Kani 0.68.0; all eighteen take about 75 seconds in total, compile included, after the
-setup. To run one, add `--harness <name>`. Eighteen harnesses live in the `verification`
-module:
+pass on Kani 0.68.0; all nineteen take about 75 seconds of proof work, 125 seconds wall time in the
+last run on a shared 80-logical-processor host, compile included, after the setup. To run one, add
+`--harness <name>`. Nineteen harnesses live in the `verification` module:
 
 - `submission_push_stays_in_bounds`: a push onto any ring returns a slot inside the ring and leaves
   a legal tail, or returns `None` and changes nothing, and it returns `None` exactly when the ring
@@ -122,6 +133,10 @@ module:
 - `identify_parse_is_total_and_bounds_the_shift`: no controller response panics the Identify
   namespace parse, and every accepted LBA shift lies between 9 and 12, so a 4 KiB transfer covers
   1 to 8 logical blocks.
+- `identify_parse_accepts_exactly_the_formats_without_metadata`: for any device response, a
+  namespace parse accepts exactly when the format in use is listed, has a block size from 512 to
+  4096 bytes and carries no metadata. The upper format index bits count only when the namespace
+  declares more than 16 formats.
 - `identify_controller_parse_is_total_and_reads_its_bytes`: no controller response panics the
   Identify Controller parse. Every answer of 520 bytes or more is accepted, with the transfer limit
   read from byte 77 and the namespace count from bytes 516 to 519. The limit in bytes is the
@@ -159,12 +174,26 @@ module:
   0.
 
 Each harness has a falsification record at `falsifications/<module.path>.<harness>.patch`.
-Apply one with `patch -p1 < falsifications/<module.path>.<harness>.patch` from the crate root,
-then run `cargo kani --harness <harness>`. The patch makes that harness fail; its header names the
-assertion it expects to break. Kani may report a message it cannot print (it shows a formatted assertion
-message as a placeholder), or an additional overflow check alongside the named assertion.
-Undo the patch with `patch -R -p1 < <the same patch>`. The failure shows that the proof checks
-something.
+Apply one with `patch --no-backup-if-mismatch -p1 < falsifications/<module.path>.<harness>.patch`
+from the crate root, then run `cargo kani --harness <harness>`. The patch makes that harness fail;
+its header names the assertion it expects to break. Kani may report a placeholder for a formatted
+assertion message, a failure such as `index out of bounds`, an overflow check, or a second
+assertion beside the named one. For nine patches the placeholder is the only failure message, so
+the header records the expected assertion. Undo the patch with
+`patch --no-backup-if-mismatch -R -p1 < <the same patch>`. Some patches apply at a shifted line
+offset; the flag keeps `patch` from writing `.orig` backup files. The failure shows that the proof
+checks something.
+
+## Fuzzing
+
+Three cargo-fuzz targets in `fuzz/` feed the decoders arbitrary controller bytes. `identify_namespace`
+reads the Identify namespace structure and builds a transfer from it, for a 4096-byte unit and for
+a unit of any size. `completion` decodes completion queue entries, drives a completion ring with
+them and records each entry's submission queue head. `capabilities` decodes the `CAP` register and
+derives doorbell offsets and page pointers from it. Install the nightly toolchain with
+`rustup toolchain install nightly`, then the runner once with `cargo install cargo-fuzz`. Run one
+target with `cargo +nightly fuzz run <target>`, bounded with `-- -max_total_time=<seconds>`; the
+weekly fuzz job runs all three for a bounded time.
 
 ## Memory ordering
 
@@ -181,7 +210,12 @@ identifier.
 ## Bring-up and shutdown
 
 The crate computes the register values, and the caller writes them in the order the
-specification sets (section 7.6.1). The offsets are in the `registers` module.
+specification sets (section 7.6.1). The offsets are in the `registers` module. This is a reduced
+list. It leaves out the Peripheral Component Interconnect (PCI) command-register setup of step 1
+(Memory Space Enable and Bus Master Enable). It leaves out the Set Features call that sets the
+number of queues before the first I/O queue (`Command::set_number_of_queues`). It also leaves out
+the deletion of I/O queues in section 7.6.2 before shutdown. `examples/qemu_driver.rs` follows this
+reduced list against QEMU's controller; a general driver also performs those steps.
 
 1. Clear the enable bit (write 0 to Controller Configuration), then wait for Controller Status to
    clear `CONTROLLER_STATUS_READY`, for at most `Capabilities::timeout_in_500_millisecond_units`
@@ -191,12 +225,11 @@ specification sets (section 7.6.1). The offsets are in the `registers` module.
 3. Write `enabled_controller_configuration` for a page size between
    `Capabilities::minimum_page_size_bytes` and `Capabilities::maximum_page_size_bytes`, then wait
    for `CONTROLLER_STATUS_READY`, giving up on `CONTROLLER_STATUS_FATAL`.
-4. Identify the controller and the namespace, then create each I/O completion queue before the
-   submission queue that completes into it.
+4. Identify the controller and the namespace (`Command::identify`), then create each I/O completion
+   queue before the submission queue that completes into it.
 5. To shut down, write `controller_configuration_with_shutdown_notification` of the value written in step 3, and
-   wait for `CONTROLLER_STATUS_SHUTDOWN_COMPLETE` before removing power.
-
-`examples/qemu_driver.rs` follows these steps against a real controller.
+   wait for `CONTROLLER_STATUS_SHUTDOWN_COMPLETE` before removing power, for at most
+   `Capabilities::timeout_in_500_millisecond_units` times 500 milliseconds.
 
 ## BUGS
 
@@ -234,14 +267,6 @@ specification sets (section 7.6.1). The offsets are in the `registers` module.
 - Not proven: the meaning of a status code within its code type, and anything in time, which
   belongs to the caller. The proofs place each part of the status field at its bits, and the crate
   names only the generic code type and two of its codes.
-- Three cargo-fuzz targets in `fuzz/` feed the decoders arbitrary controller bytes.
-  `identify_namespace` reads the Identify namespace structure and builds a transfer from it, for
-  a 4096-byte unit and for a unit of any size. `completion` decodes completion queue entries,
-  drives a completion ring with them and records each entry's submission queue head.
-  `capabilities` decodes the `CAP` register and derives doorbell offsets and page pointers from it.
-  Install the runner once with `cargo install cargo-fuzz`, then run one target with
-  `cargo +nightly fuzz run <target>`, bounded with `-- -max_total_time=<seconds>`; the weekly fuzz job runs all three for a bounded time.
-
 The public structs that a later release may widen (`Completion`, `IdentifyController`,
 `IdentifyNamespace` and `Namespace`) are `#[non_exhaustive]`. Build a `Namespace` from the Identify
 answer with `Namespace::from_identify`, or with `Namespace::new` when there is no answer to read,
@@ -270,7 +295,8 @@ since the crate does not chain list pages. The crate gives the shutdown values
 (`controller_configuration_with_shutdown_notification` and the two `CONTROLLER_STATUS_SHUTDOWN_*` bits), and the
 driver writes the one and waits for the other before it removes power.
 
-Each claim above describes the version it names. [`docs/compared-crates.toml`](docs/compared-crates.toml)
+Each claim above describes the version it names.
+[`docs/compared-crates.toml`](https://github.com/partsfoundry/non_volatile_memory_express/blob/main/docs/compared-crates.toml)
 records the date of each reading; a weekly check opens an issue when one of these drivers releases a
 newer version or its source changes.
 
