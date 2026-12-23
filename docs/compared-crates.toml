@@ -12,8 +12,8 @@ read = 2026-12-01
 [[project]]
 name = "Linux"
 repository = "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git"
-revision = "v7.3"
-read = 2026-12-01
+revision = "v7.4"
+read = 2026-12-23
 
 [[project]]
 name = "SPDK"
@@ -25,6 +25,6 @@ read = 2026-12-01
 [[project]]
 name = "nvmed"
 repository = "https://gitlab.redox-os.org/redox-os/base.git"
-revision = "3f3e9c80aca712f5abf5c4c1a905d826fed236fc"
+revision = "63f882cb4d6d63fb696467ce57d06e7abc051ff3"
 path = "drivers/storage/nvmed"
-read = 2026-12-01
+read = 2026-12-23
