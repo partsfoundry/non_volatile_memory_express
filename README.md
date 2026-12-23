@@ -234,11 +234,11 @@ read.
 
 ## How it differs from Linux and the Rust drivers
 
-The Linux driver (`drivers/nvme/host`, read at v7.3) owns the whole data path: a tag set per queue, PRP lists and
+The Linux driver (`drivers/nvme/host`, read at v7.4) owns the whole data path: a tag set per queue, PRP lists and
 scatter-gather lists, many queue pairs, interrupts, reset, timeouts, shutdown and the admin command
 set. The polled user-space driver of the Storage Performance Development Kit (SPDK), read at version 26.09, does
 the same outside the kernel. Rust driver crates such as `nvme-driver` 0.8.2 own their direct memory
-access and issue the commands themselves, and Redox `nvmed` (read at commit `3f3e9c80aca7` of the
+access and issue the commands themselves, and Redox `nvmed` (read at commit `63f882cb4d6d` of the
 Redox base repository) is a driver service of its own. This crate is none
 of those. It builds one command at a time and walks one ring pair, as pure logic with no I/O, no
 allocator, no `unsafe` and no dependency, so it compiles for any target and the model checker
