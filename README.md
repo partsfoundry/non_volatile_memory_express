@@ -241,6 +241,8 @@ and does not read the latency.
   64-byte submission and 16-byte completion entries, the sizes of the non-volatile memory (NVM) command set, which the
   command builders and both rings assume and which Linux also writes unconditionally. A driver for
   a controller that reports other sizes reads those two bytes itself.
+  `parse_identify_controller` also leaves the Runtime D3 entry latency (bytes 88 to 91) unread;
+  step 5 of "Bring-up and shutdown" says how to use it.
 - Completion by interrupt is not supported yet. `Command::create_io_completion_queue` writes
   `IEN`=0 and interrupt vector 0, the builders take no vector, and `registers` names neither
   `INTMS` nor `INTMC`, so a driver polls the phase tag. Prior art for adding it: tgoskits
