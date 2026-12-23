@@ -6,9 +6,10 @@ doorbell is then written with a value equal to the ring depth, one past the last
 Expected to fail: the harness's `assert!(queue.tail() < entries)`.
 
 diff --git a/src/queues.rs b/src/queues.rs
+index 59a9d7c..7ef37a6 100644
 --- a/src/queues.rs
 +++ b/src/queues.rs
-@@ -48,7 +48,7 @@ impl SubmissionQueue {
+@@ -61,7 +61,7 @@ impl SubmissionQueue {
      /// entry before its contents arrive.
      #[must_use = "the slot is where the caller writes the command"]
      pub fn push(&mut self) -> Option<u16> {

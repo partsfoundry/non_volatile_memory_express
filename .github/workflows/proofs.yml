@@ -23,8 +23,3 @@ jobs:
   # whose models need a preemption bound passes `loom-max-preemptions: <n>` under `with:`.
   proofs:
     uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@cc7b36fa1475ada66bbf95bf7e0572dcb845952a # v34
-    with:
-      # The nineteen patches were recorded against older line numbers, and their hunks sit at
-      # shifted lines, so v28's exact check refuses them. Regenerate each with `git diff` as the
-      # template's proofs.yml input says, then delete this line.
-      exact-falsification-patches: false
