@@ -8,9 +8,10 @@ then names a logical block eight times too far along, while the byte bound still
 Expected to fail: the harness's `assert!(starting_logical_block + blocks <= namespace_blocks)`.
 
 diff --git a/src/namespace.rs b/src/namespace.rs
+index 4499e87..9b78bf3 100644
 --- a/src/namespace.rs
 +++ b/src/namespace.rs
-@@ -186,7 +186,7 @@ impl Namespace {
+@@ -191,7 +191,7 @@ impl Namespace {
          // `holds_whole_block` bounds `(block + 1) * unit_size_bytes` by the capacity, and `unit_size_bytes`
          // is a whole multiple of `blocks_per_transfer`, so this product is at most the capacity
          // too and cannot wrap.

@@ -6,6 +6,7 @@ becomes the status's lowest bit and every fresh completion on the first lap look
 Expected to fail: the harness's `assert!(completion.status < 1 << 15)`.
 
 diff --git a/src/completion.rs b/src/completion.rs
+index db41ea5..1805474 100644
 --- a/src/completion.rs
 +++ b/src/completion.rs
 @@ -73,7 +73,7 @@ impl Completion {

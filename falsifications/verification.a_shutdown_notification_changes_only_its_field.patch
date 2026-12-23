@@ -9,9 +9,10 @@ cache.
 Expected to fail: the harness's `assert_eq!((shutdown >> 14) & 0b11, 0b01)`.
 
 diff --git a/src/configuration.rs b/src/configuration.rs
+index 376b617..9068fd5 100644
 --- a/src/configuration.rs
 +++ b/src/configuration.rs
-@@ -69,7 +69,7 @@
+@@ -67,7 +67,7 @@ const CONTROLLER_CONFIGURATION_FIELDS_DO_NOT_OVERLAP: () =
  #[doc(alias = "CC.SHN")]
  #[doc(alias = "SHN")]
  pub fn controller_configuration_with_shutdown_notification(configuration: u32) -> u32 {

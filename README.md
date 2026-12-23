@@ -180,9 +180,8 @@ its header names the assertion it expects to break. Kani may report a placeholde
 assertion message, a failure such as `index out of bounds`, an overflow check, or a second
 assertion beside the named one. For nine patches the placeholder is the only failure message, so
 the header records the expected assertion. Undo the patch with
-`patch --no-backup-if-mismatch -R -p1 < <the same patch>`. Some patches apply at a shifted line
-offset; the flag keeps `patch` from writing `.orig` backup files. The failure shows that the proof
-checks something.
+`patch --no-backup-if-mismatch -R -p1 < <the same patch>`. The flag keeps `patch` from writing
+`.orig` backup files. The failure shows that the proof checks something.
 
 ## Fuzzing
 
@@ -210,12 +209,21 @@ identifier.
 ## Bring-up and shutdown
 
 The crate computes the register values, and the caller writes them in the order the
-specification sets (section 7.6.1). The offsets are in the `registers` module. This is a reduced
-list. It leaves out the Peripheral Component Interconnect (PCI) command-register setup of step 1
-(Memory Space Enable and Bus Master Enable). It leaves out the Set Features call that sets the
-number of queues before the first I/O queue (`Command::set_number_of_queues`). It also leaves out
-the deletion of I/O queues in section 7.6.2 before shutdown. `examples/qemu_driver.rs` follows this
-reduced list against QEMU's controller; a general driver also performs those steps.
+specification sets (section 7.6.1 for bring-up, section 7.6.2 for shutdown). The offsets are in the
+`registers` module. This is a reduced list. It leaves out these steps, which a general driver also
+performs:
+
+- Before step 1, the Peripheral Component Interconnect (PCI) command-register setup (Memory Space
+  Enable and Bus Master Enable; section 7.6.1 step 1).
+- Before the first I/O queue is created, the Set Features command with Number of Queues, which
+  `Command::set_number_of_queues` builds (section 7.6.1 step 8).
+- After that command, the interrupt registers (section 7.6.1 step 8), and at any point once the
+  controller is ready, the asynchronous event setup (section 7.6.1 step 11). The crate builds
+  neither.
+- Before step 5, the end of I/O (section 7.6.2 steps 1 to 3). The driver stops submitting I/O
+  commands and lets the outstanding ones complete. It then deletes every I/O submission queue with
+  `Command::delete_io_submission_queue`, and after them every I/O completion queue with
+  `Command::delete_io_completion_queue`.
 
 1. Clear the enable bit (write 0 to Controller Configuration), then wait for Controller Status to
    clear `CONTROLLER_STATUS_READY`, for at most `Capabilities::timeout_in_500_millisecond_units`
@@ -225,11 +233,20 @@ reduced list against QEMU's controller; a general driver also performs those ste
 3. Write `enabled_controller_configuration` for a page size between
    `Capabilities::minimum_page_size_bytes` and `Capabilities::maximum_page_size_bytes`, then wait
    for `CONTROLLER_STATUS_READY`, giving up on `CONTROLLER_STATUS_FATAL`.
-4. Identify the controller and the namespace (`Command::identify`), then create each I/O completion
-   queue before the submission queue that completes into it.
+4. Identify the controller and the namespace with `Command::identify`, then create each I/O
+   completion queue before the submission queue that completes into it.
 5. To shut down, write `controller_configuration_with_shutdown_notification` of the value written in step 3, and
-   wait for `CONTROLLER_STATUS_SHUTDOWN_COMPLETE` before removing power, for at most
-   `Capabilities::timeout_in_500_millisecond_units` times 500 milliseconds.
+   wait for `CONTROLLER_STATUS_SHUTDOWN_COMPLETE` before removing power. Do not give up before the
+   Runtime D3 entry latency has passed, or before one second when the controller reports 0
+   (section 7.6.2). The latency is a count of microseconds in bytes 88 to 91 of the Identify
+   Controller data, little-endian. `parse_identify_controller` does not read it, so the driver does.
+   `Capabilities::timeout_in_500_millisecond_units` bounds only the waits on
+   `CONTROLLER_STATUS_READY`.
+
+`examples/qemu_driver.rs` follows this reduced list against QEMU's emulated controller. It also
+sets the PCI command register before step 1. It creates its I/O queues without the Set Features
+command and shuts down without deleting them. It gives up on the shutdown after a fixed ten seconds
+and does not read the latency.
 
 ## BUGS
 
@@ -252,6 +269,8 @@ reduced list against QEMU's controller; a general driver also performs those ste
   64-byte submission and 16-byte completion entries, the sizes of the non-volatile memory (NVM) command set, which the
   command builders and both rings assume and which Linux also writes unconditionally. A driver for
   a controller that reports other sizes reads those two bytes itself.
+  `parse_identify_controller` also leaves the Runtime D3 entry latency (bytes 88 to 91) unread;
+  step 5 of "Bring-up and shutdown" says how to use it.
 - Completion by interrupt is not supported yet. `Command::create_io_completion_queue` writes
   `IEN`=0 and interrupt vector 0, the builders take no vector, and `registers` names neither
   `INTMS` nor `INTMC`, so a driver polls the phase tag. Prior art for adding it: tgoskits
