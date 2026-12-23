@@ -1,50 +1,38 @@
 # The stranger cadence
 
 The release's whole claim is that a stranger, given this repository and nothing else, can build
-the crate and run its proofs from the README alone. A real agent runs that check on a
-cadence, and the weekly `stranger cadence` job fails when the
-last run is past 28 days.
+the crate and run its proofs from the README alone. An agent with no prior knowledge of the project
+runs that check on a cadence, and the weekly `stranger cadence` job fails when the last run is past
+28 days.
 
 What a run is:
 
-1. Clone the repository fresh.
+1. Start from nothing: a fresh agent with no memory, instructions or other context about the project,
+   on a clean stock Ubuntu host, cloning the repository from GitHub. It reads only what a stranger
+   finds: this repository, the pages it links to, its public issues, crates.io and docs.rs.
 2. Follow the README and nothing else: build, test, and run the proofs.
+   The README must name the build and test commands (with any feature a test target needs), the
+   bare-metal build with `rustup target add`, the Kani install before the first `cargo kani`, how
+   long the proofs take and how to run one harness, what a passing run prints that looks alarming,
+   how to run and revert one falsification patch, and how to check the minimum Rust version.
+   Each one it lacks is a finding.
 3. Note every place the README lied, omitted, or assumed. Those are findings against the README,
    not against the stranger.
-4. Record the date on the line below.
+4. Commit the agent's report unchanged as `docs/stranger-test-runs/YYYY-MM-DD.md`, record its date
+   on the line below, and add a paragraph after that line that begins `Result of that run:`, states
+   the outcome in a sentence and links the report. Each finding becomes an issue, linked from that
+   paragraph. The report sits in its own folder because the prose gates read `docs/*.md`, and a
+   report kept unchanged is not written to pass them.
 
-Last run: 2026-11-18
+Last run: 2026-12-23
 
-## What the last run did
-
-A fresh clone, the README and nothing else, on an x86-64 Linux host with Rust 1.99.1, Rust 1.85
-and Kani 0.68.0 installed.
-
-- `cargo build` and `cargo test` pass, the README example and the software controller example
-  among the tests. `cargo run --example software_controller` prints the heads the README
-  describes.
-- `cargo kani` verifies all eighteen harnesses in about 75 seconds, compile included.
-- Each of the eighteen falsification patches, applied as the README says, makes its harness fail
-  under `cargo kani --harness <name>`, and the revert leaves the tree clean.
-- `cargo +1.85 test` and `cargo +1.85 build --target aarch64-unknown-none-softfloat` pass.
-- `cargo +nightly fuzz run completion -- -max_total_time=20` runs clean.
-- The README driver, written from the README and the API documentation, runs against QEMU's
-  `NVMe` controller (below) and passes.
-
-The run found seven gaps, now filled:
-
-- Six falsification patches applied only at an offset, so `patch` left `.orig` backups in `src/`.
-  This run regenerated them against the current source.
-- `fuzz/Cargo.lock` named an older crate version, so the first fuzz run rewrote it.
-- The fuzz command gave no way to bound a run.
-- The build and test commands sat under `## What is proven`, past the example they build.
-- The README example called `Command::read` with five bare numbers and no word on which is which,
-  and did not say that the third argument of `doorbell` is the raw `CAP.DSTRD` field.
-- The README named no bring-up order: which registers to write, in which order, and what to wait
-  for. A driver had to take it from the specification. `## Bring-up and shutdown` now gives it.
-- The Kani timing claimed about 50 seconds; the run took about 75.
-
-Result: pass after these edits.
+Result of that run: the stranger built the crate, passed 77 unit tests, 1 example test, 32
+documentation tests and 1 compile-fail test, verified all 19 Kani harnesses, applied and reverted
+all 19 falsification patches, fuzzed all three targets, checked the minimum Rust version and the
+bare-metal build, and passed the QEMU run, after installing a C toolchain the README does not name.
+The report is [docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md). This pull
+request fixes the README and QEMU instruction gaps it found, tracked by #85 to #95; the comparison
+finding is #80, and the small findings are on #84.
 
 ## The QEMU run
 
@@ -52,7 +40,9 @@ Result: pass after these edits.
 build of it is the whole initial file system of a Linux guest, so no kernel driver ever binds the
 controller, and the guest has no I/O memory management unit, so the physical address of a page is
 its bus address. The disk is a scratch image file, the run touches no real drive, and the example
-refuses any controller that is not QEMU's.
+refuses any controller that is not QEMU's. On Ubuntu 24.04, install the host packages with
+`sudo apt-get install qemu-system-x86 qemu-utils cpio build-essential`. This repository's
+`.gitignore` lists `/run/` and `vmlinuz`, so the run artifacts do not show in `git status`.
 
 Build the example statically, and make a one-file initial file system of it:
 
@@ -72,8 +62,10 @@ printf 'non_volatile_memory_express QEMU run, block 0\n' | dd of=run/disk.img co
 ```
 
 Any x86-64 Linux kernel with the Peripheral Component Interconnect (PCI) bus, the 8250 serial
-console and `devtmpfs` built in will do; Ubuntu's `linux-image-unsigned` package has one
-(`apt download`, then `dpkg-deb -x`). Boot it, bounded:
+console and `devtmpfs` built in will do. For example, Ubuntu's
+`linux-image-unsigned-7.0.0-56-generic` package has one: `apt-get download
+linux-image-unsigned-7.0.0-56-generic`, unpack it with `dpkg-deb -x`, and copy its
+`boot/vmlinuz-7.0.0-56-generic` to `vmlinuz`. The last run used that package. Boot it, bounded:
 
 ```sh
 timeout 120 qemu-system-x86_64 -machine q35 -m 512 -nographic -no-reboot \
