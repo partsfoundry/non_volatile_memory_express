@@ -9,6 +9,7 @@ commands.
 Expected to fail: the harness's `assert!(start.contains(command_id))` in the accepted branch.
 
 diff --git a/src/command_id_set.rs b/src/command_id_set.rs
+index ceb440a..3f39be1 100644
 --- a/src/command_id_set.rs
 +++ b/src/command_id_set.rs
 @@ -84,9 +84,6 @@ impl<const WORDS: usize> CommandIdSet<WORDS> {

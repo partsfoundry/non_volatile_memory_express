@@ -8,9 +8,10 @@ two sides disagree on where the phase flips.
 Expected to fail: the harness's `assert_eq!(((attributes >> 16) & 0xfff) + 1, completion_entries as u32)`.
 
 diff --git a/src/configuration.rs b/src/configuration.rs
+index 376b617..08b30bb 100644
 --- a/src/configuration.rs
 +++ b/src/configuration.rs
-@@ -102,7 +102,7 @@
+@@ -100,7 +100,7 @@ pub fn admin_queue_attributes(submission_entries: u16, completion_entries: u16)
          (2..=4096).contains(&submission_entries) && (2..=4096).contains(&completion_entries),
          "an admin queue holds 2 to 4096 entries"
      );

@@ -7,9 +7,10 @@ back to four bits, so the damage would be a quietly wrong offset rather than a p
 Expected to fail: the harness's `assert!(capabilities.doorbell_stride_exponent() <= 15)`.
 
 diff --git a/src/capabilities.rs b/src/capabilities.rs
+index 41f39e6..96bfca2 100644
 --- a/src/capabilities.rs
 +++ b/src/capabilities.rs
-@@ -18,7 +18,7 @@
+@@ -95,7 +95,7 @@ impl Capabilities {
      #[doc(alias = "CAP.DSTRD")]
      #[doc(alias = "DSTRD")]
      pub fn doorbell_stride_exponent(self) -> u32 {

@@ -7,6 +7,7 @@ head write then lands on a tail.
 Expected to fail: the harness's `assert!(capabilities.doorbell(first_queue_id, first_role) != capabilities.doorbell(other_queue_id, other_role))`.
 
 diff --git a/src/capabilities.rs b/src/capabilities.rs
+index 41f39e6..db84781 100644
 --- a/src/capabilities.rs
 +++ b/src/capabilities.rs
 @@ -72,7 +72,7 @@ impl Capabilities {
