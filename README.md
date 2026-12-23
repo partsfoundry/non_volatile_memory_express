@@ -267,6 +267,7 @@ reduced list against QEMU's controller; a general driver also performs those ste
 - Not proven: the meaning of a status code within its code type, and anything in time, which
   belongs to the caller. The proofs place each part of the status field at its bits, and the crate
   names only the generic code type and two of its codes.
+
 The public structs that a later release may widen (`Completion`, `IdentifyController`,
 `IdentifyNamespace` and `Namespace`) are `#[non_exhaustive]`. Build a `Namespace` from the Identify
 answer with `Namespace::from_identify`, or with `Namespace::new` when there is no answer to read,
