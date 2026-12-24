@@ -6,7 +6,7 @@ passes, but over a word that carries an earlier abrupt notification (10b) it wri
 the specification reserves, and the controller may ignore the notification and never flush its
 cache.
 
-Expected to fail: the harness's `assert_eq!((shutdown >> 14) & 0b11, 0b01)`.
+Expected to fail: the harness's `kani::assert(((shutdown >> 14) & 0b11) == 0b01, "the shutdown notification field is normal")`.
 
 diff --git a/src/configuration.rs b/src/configuration.rs
 index 376b617..9068fd5 100644

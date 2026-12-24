@@ -5,7 +5,7 @@ adds one, where the specification counts the pages it touches. A transfer that e
 the page boundary then gets a second pointer it does not need, the next page, which the controller
 is told it may read or write.
 
-Expected to fail: the harness's `assert_eq!(pair.second_entry, 0)` for `offset + length <= page`.
+Expected to fail: the harness's `kani::assert(pair.second_entry.get() == 0, "a one-page transfer has no second page entry")` for `offset + length <= page`.
 
 diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
 index 3b66485..c7892e9 100644

@@ -4,7 +4,7 @@ The defect: `parse_identify_namespace` stops reading the Metadata Size of the fo
 namespace formatted with metadata then parses as if each logical block carried only its data, and
 a buffer sized from its shift is too small.
 
-Expected to fail: the harness's `assert_eq!(parsed.is_ok(), metadata == 0 && (9..=12).contains(&shift))`.
+Expected to fail: the harness's `kani::assert(parsed.is_ok() == (metadata == 0 && (9..=12).contains(&shift)), "a namespace parses only when its format has no metadata and a served block size")`.
 
 diff --git a/src/identify.rs b/src/identify.rs
 index ef3d40f..3b2cfdf 100644

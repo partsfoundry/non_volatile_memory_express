@@ -37,7 +37,10 @@ fn completion_pop_stays_in_bounds_and_flips_only_at_the_wrap() {
         (u32::from(head) + 1) % u32::from(entries)
     );
     // The phase flipped if and only if the head wrapped to zero.
-    assert_eq!(queue.phase != phase, queue.head == 0);
+    kani::assert(
+        (queue.phase != phase) == (queue.head == 0),
+        "the phase flips exactly when the head wraps to zero",
+    );
 }
 
 /// Falsification: replayable `falsifications/verification.submission_push_stays_in_bounds.patch`
@@ -115,7 +118,10 @@ fn physical_region_page_pair_is_total_and_page_disciplined() {
         assert_eq!(pair.first_entry, base);
         let offset = base.get() & (page - 1);
         if offset + length <= page {
-            assert_eq!(pair.second_entry.get(), 0);
+            kani::assert(
+                pair.second_entry.get() == 0,
+                "a one-page transfer has no second page entry",
+            );
         } else {
             assert_eq!(pair.second_entry.get() & (page - 1), 0);
             assert_eq!(pair.second_entry.get(), (base.get() & !(page - 1)) + page);
@@ -168,7 +174,10 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
             assert_eq!(entry.get() & (page - 1), 0);
             assert_eq!(entry.get(), first_page + (slot as u64 + 1) * page);
         } else {
-            assert_eq!(entry, old);
+            kani::assert(
+                entry == old,
+                "a page list leaves the slot after its last entry unchanged",
+            );
         }
     }
     // The last named page holds the transfer's last byte, and no byte lies past it.
@@ -292,7 +301,10 @@ fn identify_parse_accepts_exactly_the_formats_without_metadata() {
     let entry = 128 + 4 * usize::from(index);
     let metadata = u16::from_le_bytes([data[entry], data[entry + 1]]);
     let shift = data[entry + 2];
-    assert_eq!(parsed.is_ok(), metadata == 0 && (9..=12).contains(&shift));
+    kani::assert(
+        parsed.is_ok() == (metadata == 0 && (9..=12).contains(&shift)),
+        "a namespace parses only when its format has no metadata and a served block size",
+    );
     match parsed {
         Ok(id) => assert_eq!(id.logical_block_size_shift, u32::from(shift)),
         Err(error) if (9..=12).contains(&shift) => assert_eq!(
@@ -334,7 +346,10 @@ fn identify_controller_parse_is_total_and_reads_its_bytes() {
         );
         return;
     };
-    assert_eq!(controller.maximum_data_transfer_page_shift, data[77]);
+    kani::assert(
+        controller.maximum_data_transfer_page_shift == data[77],
+        "the maximum data transfer page shift comes from byte 77",
+    );
     assert_eq!(
         controller.maximum_namespace_id,
         u32::from_le_bytes([data[516], data[517], data[518], data[519]])
@@ -406,7 +421,10 @@ fn controller_configuration_round_trips_the_page_size() {
             assert!(nameable);
             assert_eq!(page_size.size_bytes(), page_size_bytes);
             let configuration = enabled_controller_configuration(page_size);
-            assert_eq!(1u64 << (12 + ((configuration >> 7) & 0xf)), page_size_bytes);
+            kani::assert(
+                (1u64 << (12 + ((configuration >> 7) & 0xf))) == page_size_bytes,
+                "the encoded page size decodes to the page size",
+            );
             assert_eq!(configuration & !(0xf << 7), 0x0046_0001);
         }
         Err(_) => assert!(!nameable),
@@ -431,7 +449,10 @@ fn admin_queue_attributes_round_trip_the_two_sizes() {
     kani::assume((2..=4096).contains(&completion_entries));
     let attributes = admin_queue_attributes(submission_entries, completion_entries);
     assert_eq!((attributes & 0xfff) + 1, submission_entries as u32);
-    assert_eq!(((attributes >> 16) & 0xfff) + 1, completion_entries as u32);
+    kani::assert(
+        (((attributes >> 16) & 0xfff) + 1) == completion_entries as u32,
+        "the completion queue size survives packing",
+    );
     assert_eq!(attributes & 0xf000_f000, 0);
 }
 
@@ -446,7 +467,10 @@ fn admin_queue_attributes_round_trip_the_two_sizes() {
 fn a_shutdown_notification_changes_only_its_field() {
     let configuration: u32 = kani::any();
     let shutdown = controller_configuration_with_shutdown_notification(configuration);
-    assert_eq!((shutdown >> 14) & 0b11, 0b01);
+    kani::assert(
+        ((shutdown >> 14) & 0b11) == 0b01,
+        "the shutdown notification field is normal",
+    );
     assert_eq!(shutdown & !(0b11 << 14), configuration & !(0b11 << 14));
 
     let status = CONTROLLER_STATUS_SHUTDOWN_OCCURRING | CONTROLLER_STATUS_SHUTDOWN_COMPLETE;
@@ -502,7 +526,10 @@ fn completion_status_parts_rebuild_the_status_field() {
         | u16::from(completion.command_retry_delay_selector()) << 11
         | u16::from(completion.has_more_status_information()) << 13
         | u16::from(completion.is_retry_refused()) << 14;
-    assert_eq!(rebuilt, completion.status);
+    kani::assert(
+        rebuilt == completion.status,
+        "the decoded status parts rebuild the status field",
+    );
     assert_eq!(completion.is_success(), double_word_three >> 17 == 0);
     assert_eq!(
         Completion::is_phase_tag_set(double_word_three),
