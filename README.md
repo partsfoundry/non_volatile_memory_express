@@ -45,8 +45,8 @@ cargo add --git https://github.com/partsfoundry/memory_address_kinds --rev 708ac
 
 The second command names the exact revision in this crate's `Cargo.toml`, because the crate does
 not re-export the type and another revision is another type to the compiler. The first command also
-accepts the newest pre-release tag. Read the documentation with `cargo doc --open`; `docs.rs` has
-no page until publish.
+accepts `--tag <tag>` to select a pre-release tag. Read the documentation with `cargo doc --open`;
+`docs.rs` has no page until publish.
 
 ```rust
 use memory_address_kinds::VirtualDeviceAddress;
@@ -121,16 +121,31 @@ To run the proofs, install Kani as its
 downloads a pinned nightly toolchain). Run `cargo kani` from the crate's directory. The harnesses
 pass on Kani 0.68.0; all nineteen take about 75 seconds of proof work, 125 seconds wall time in the
 last run on a shared 80-logical-processor host, compile included, after the setup. To run one, add
-`--harness <name>`. Each harness and the property it proves are listed in
+`--harness <name>`. The harnesses are `submission_push_stays_in_bounds`,
+`completion_pop_stays_in_bounds_and_flips_only_at_the_wrap`, `distinct_doorbells_never_collide`,
+`physical_region_page_pair_is_total_and_page_disciplined`,
+`a_page_list_names_exactly_the_pages_after_the_first`,
+`a_transfer_command_is_only_built_for_a_block_the_namespace_has`,
+`a_transfer_command_names_only_logical_blocks_the_namespace_has`,
+`identify_parse_is_total_and_bounds_the_shift`,
+`identify_parse_accepts_exactly_the_formats_without_metadata`,
+`identify_controller_parse_is_total_and_reads_its_bytes`,
+`capabilities_decode_is_total_and_reads_the_specified_bits`,
+`controller_configuration_round_trips_the_page_size`,
+`admin_queue_attributes_round_trip_the_two_sizes`,
+`a_shutdown_notification_changes_only_its_field`,
+`completion_decode_is_total_and_rebuilds_double_word_three`,
+`completion_status_parts_rebuild_the_status_field`, `no_command_identifier_releases_twice`,
+`record_head_accepts_only_a_head_the_controller_can_have_reached` and
+`blocks_per_transfer_never_truncates_the_count`. Each property they prove is in
 [`docs/what-is-proven.md`](https://github.com/partsfoundry/non_volatile_memory_express/blob/main/docs/what-is-proven.md).
 
 Each harness has a falsification record at `falsifications/<module.path>.<harness>.patch`.
 Apply one with `patch --no-backup-if-mismatch -p1 < falsifications/<module.path>.<harness>.patch`
 from the crate root, then run `cargo kani --harness <harness>`. The patch makes that harness fail;
-its header names the assertion it expects to break. Kani may report a placeholder for a formatted
-assertion message, a failure such as `index out of bounds`, an overflow check, or a second
-assertion beside the named one. For nine patches the placeholder is the only failure message, so
-the header records the expected assertion. Undo the patch with
+its header names the assertion it expects to break, and a failing check names it. Kani may also
+report a placeholder for a formatted assertion message, a failure such as `index out of bounds`, an
+overflow check, or a second assertion beside the named one. Undo the patch with
 `patch --no-backup-if-mismatch -R -p1 < <the same patch>`. The flag keeps `patch` from writing
 `.orig` backup files. The failure shows that the proof checks something.
 
@@ -224,10 +239,11 @@ and does not read the latency.
   step 5 of "Bring-up and shutdown" says how to use it.
 - Completion by interrupt is not supported yet. `Command::create_io_completion_queue` writes
   `IEN`=0 and interrupt vector 0, the builders take no vector, and `registers` names neither
-  `INTMS` nor `INTMC`, so a driver polls the phase tag. Prior art for adding it: tgoskits
-  `drivers/blk/nvme-driver` (MIT). It uses extended message signaled interrupts, with vector 0
-  for the admin queue and a vector of its own for each I/O queue pair. With fewer than two
-  vectors it falls back to one queue on the legacy interrupt pin, masked through `INTMS` and
+  `INTMS` nor `INTMC`, so a driver polls the phase tag. Prior art for adding it:
+  [tgoskits](https://github.com/rcore-os/tgoskits) `drivers/blk/nvme-driver` (MIT). It uses extended
+  message signaled interrupts, with vector 0 for the admin queue and a vector of its own for each
+  I/O queue pair. With fewer than two vectors it falls back to one queue on the legacy interrupt
+  pin, masked through `INTMS` and
   unmasked through `INTMC`.
 - `parse_identify_namespace` refuses LBA formats outside 512 bytes to 4 KiB per block, any
   format index past `NLBAF`, and any format with metadata, at the end of each block or in a
