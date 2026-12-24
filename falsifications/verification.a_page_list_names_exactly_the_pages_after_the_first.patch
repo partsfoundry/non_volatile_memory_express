@@ -5,7 +5,7 @@ included, where PRP1 already names the first page. The list then carries one pag
 the transfer, which the controller is told it may read or write, and a list that exactly fills its
 page is refused.
 
-Expected to fail: the harness's `assert_eq!(entry, old)` for the slot after the last entry.
+Expected to fail: the harness's `kani::assert(entry == old, "a page list leaves the slot after its last entry unchanged")` for the slot after the last entry.
 
 diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
 index 3b66485..e3a66e6 100644

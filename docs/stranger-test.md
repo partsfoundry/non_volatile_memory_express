@@ -42,7 +42,7 @@ controller, and the guest has no I/O memory management unit, so the physical add
 its device address. The disk is a scratch image file, the run touches no real drive, and the example
 refuses any controller that is not QEMU's. On Ubuntu 24.04, install the host packages with
 `sudo apt-get install qemu-system-x86 qemu-utils cpio build-essential`. This repository's
-`.gitignore` lists `/run/` and `vmlinuz`, so the run artifacts do not show in `git status`.
+`.gitignore` lists `/run/` and `/vmlinuz`, so the run artifacts do not show in `git status`.
 
 Build the example statically, and make a one-file initial file system of it:
 
@@ -63,9 +63,17 @@ printf 'non_volatile_memory_express QEMU run, block 0\n' | dd of=run/disk.img co
 
 Any x86-64 Linux kernel with the Peripheral Component Interconnect (PCI) bus, the 8250 serial
 console and `devtmpfs` built in will do. For example, Ubuntu's
-`linux-image-unsigned-7.0.0-56-generic` package has one: `apt-get download
-linux-image-unsigned-7.0.0-56-generic`, unpack it with `dpkg-deb -x`, and copy its
-`boot/vmlinuz-7.0.0-56-generic` to `vmlinuz`. The last run used that package. Boot it, bounded:
+`linux-image-unsigned-7.0.0-56-generic` package has one. Fetch it, unpack it into the ignored
+`run/` directory, and copy its `boot/vmlinuz-7.0.0-56-generic` to `vmlinuz`:
+
+```sh
+(cd run && apt-get download linux-image-unsigned-7.0.0-56-generic)
+mkdir -p run/kernel
+dpkg-deb -x run/linux-image-unsigned-7.0.0-56-generic_*.deb run/kernel
+cp run/kernel/boot/vmlinuz-7.0.0-56-generic vmlinuz
+```
+
+The last run used that package. Boot it, bounded:
 
 ```sh
 timeout 120 qemu-system-x86_64 -machine q35 -m 512 -nographic -no-reboot \

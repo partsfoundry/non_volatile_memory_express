@@ -5,7 +5,7 @@ of bit 7. A 4 KiB page still encodes as 0 and passes, but every larger page land
 the controller reads twice the exponent the driver meant and walks each pointer in pages of the
 wrong size.
 
-Expected to fail: the harness's `assert_eq!(1u64 << (12 + ((configuration >> 7) & 0xf)), page_size_bytes)`.
+Expected to fail: the harness's `kani::assert((1u64 << (12 + ((configuration >> 7) & 0xf))) == page_size_bytes, "the encoded page size decodes to the page size")`.
 
 diff --git a/src/configuration.rs b/src/configuration.rs
 index 376b617..4d264ed 100644

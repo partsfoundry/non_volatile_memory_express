@@ -3,7 +3,7 @@ Falsifies `non_volatile_memory_express::verification::completion_pop_stays_in_bo
 The defect: `CompletionQueue::pop` wraps the head but forgets to flip the expected phase, so every lap after
 the first reads stale entries as fresh.
 
-Expected to fail: the harness's `assert_eq!(queue.phase != phase, queue.head == 0)`.
+Expected to fail: the harness's `kani::assert((queue.phase != phase) == (queue.head == 0), "the phase flips exactly when the head wraps to zero")`.
 
 diff --git a/src/queues.rs b/src/queues.rs
 index 59a9d7c..00a51ce 100644
