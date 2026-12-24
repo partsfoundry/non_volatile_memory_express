@@ -1,6 +1,8 @@
 //! **Submission queue entries**: the opcodes, the Identify selectors and the builders that fill
 //! the sixteen dwords of a command.
 
+use memory_address_kinds::VirtualDeviceAddress;
+
 use crate::physical_region_page::PhysicalRegionPagePair;
 use crate::{CommandId, IoQueueId};
 
@@ -68,10 +70,12 @@ pub const CONTROLLER_OR_NAMESPACE_STRUCTURE_ACTIVE_NAMESPACE_LIST: u32 = 0x02;
 /// # Examples
 ///
 /// ```
+/// use memory_address_kinds::VirtualDeviceAddress;
 /// use non_volatile_memory_express::{Command, CommandId, PhysicalRegionPagePair};
 ///
 /// // Command identifier 3 reads four blocks from logical block 0x10 of namespace 1, into one page.
-/// let pages = PhysicalRegionPagePair { first_entry: 0x8000, second_entry: 0 };
+/// let [first_entry, second_entry] = [0x8000, 0].map(VirtualDeviceAddress::new);
+/// let pages = PhysicalRegionPagePair { first_entry, second_entry };
 /// let read = Command::read(CommandId::new(3), 1, 0x10, 4, pages);
 /// let bytes = read.to_le_bytes();
 /// assert_eq!(bytes[0], 0x02); // the Read opcode
@@ -111,14 +115,16 @@ impl Command {
     /// # Examples
     ///
     /// ```
+    /// use memory_address_kinds::VirtualDeviceAddress;
     /// use non_volatile_memory_express::{
     ///     ADMIN_IDENTIFY, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, Command, CommandId,
     /// };
     ///
-    /// // Command identifier 2 asks for namespace 1's data structure, written to bus address 0x9000.
+    /// // Command identifier 2 asks for namespace 1's data structure, written to device address 0x9000.
     /// let command_id = CommandId::new(2);
+    /// let data = VirtualDeviceAddress::new(0x9000);
     /// let identify =
-    ///     Command::identify(command_id, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, 1, 0x9000);
+    ///     Command::identify(command_id, CONTROLLER_OR_NAMESPACE_STRUCTURE_NAMESPACE, 1, data);
     /// let bytes = identify.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_IDENTIFY);
     /// assert_eq!(&bytes[4..8], &[1, 0, 0, 0]); // the namespace
@@ -130,13 +136,13 @@ impl Command {
         command_id: CommandId,
         controller_or_namespace_structure: u32,
         namespace_id: u32,
-        data_physical_address: u64,
+        data_physical_address: VirtualDeviceAddress,
     ) -> Self {
         let mut command = Self::new(
             ADMIN_IDENTIFY,
             command_id,
             namespace_id,
-            data_physical_address,
+            data_physical_address.get(),
             0,
         );
         command.0[10] = controller_or_namespace_structure;
@@ -157,13 +163,15 @@ impl Command {
     /// # Examples
     ///
     /// ```
+    /// use memory_address_kinds::VirtualDeviceAddress;
     /// use non_volatile_memory_express::{
     ///     ADMIN_CREATE_IO_COMPLETION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
     /// };
     ///
-    /// // Command identifier 4 creates completion queue 1, 64 entries deep, at bus address 0x20000.
+    /// // Command identifier 4 creates completion queue 1, 64 entries deep, at device address 0x20000.
     /// let queue_id = IoQueueId::new(1)?;
-    /// let create = Command::create_io_completion_queue(CommandId::new(4), queue_id, 64, 0x2_0000);
+    /// let ring = VirtualDeviceAddress::new(0x2_0000);
+    /// let create = Command::create_io_completion_queue(CommandId::new(4), queue_id, 64, ring);
     /// let bytes = create.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_CREATE_IO_COMPLETION_QUEUE);
     /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
@@ -175,13 +183,13 @@ impl Command {
         command_id: CommandId,
         queue_id: IoQueueId,
         entries: u16,
-        queue_physical_address: u64,
+        queue_physical_address: VirtualDeviceAddress,
     ) -> Self {
         let mut command = Self::new(
             ADMIN_CREATE_IO_COMPLETION_QUEUE,
             command_id,
             0,
-            queue_physical_address,
+            queue_physical_address.get(),
             0,
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
@@ -204,15 +212,17 @@ impl Command {
     /// # Examples
     ///
     /// ```
+    /// use memory_address_kinds::VirtualDeviceAddress;
     /// use non_volatile_memory_express::{
     ///     ADMIN_CREATE_IO_SUBMISSION_QUEUE, AdminQueueIdError, Command, CommandId, IoQueueId,
     /// };
     ///
-    /// // Command identifier 5 creates submission queue 1, 64 entries deep, at bus address 0x30000,
+    /// // Command identifier 5 creates submission queue 1, 64 entries deep, at device address 0x30000,
     /// // completing into completion queue 1.
     /// let queue_id = IoQueueId::new(1)?;
+    /// let ring = VirtualDeviceAddress::new(0x3_0000);
     /// let create =
-    ///     Command::create_io_submission_queue(CommandId::new(5), queue_id, 64, queue_id, 0x3_0000);
+    ///     Command::create_io_submission_queue(CommandId::new(5), queue_id, 64, queue_id, ring);
     /// let bytes = create.to_le_bytes();
     /// assert_eq!(bytes[0], ADMIN_CREATE_IO_SUBMISSION_QUEUE);
     /// assert_eq!(&bytes[40..44], &[1, 0, 63, 0]); // the queue, and its 0-based depth
@@ -225,13 +235,13 @@ impl Command {
         queue_id: IoQueueId,
         entries: u16,
         completion_queue_id: IoQueueId,
-        queue_physical_address: u64,
+        queue_physical_address: VirtualDeviceAddress,
     ) -> Self {
         let mut command = Self::new(
             ADMIN_CREATE_IO_SUBMISSION_QUEUE,
             command_id,
             0,
-            queue_physical_address,
+            queue_physical_address.get(),
             0,
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
@@ -346,12 +356,14 @@ impl Command {
     /// # Examples
     ///
     /// ```
+    /// use memory_address_kinds::VirtualDeviceAddress;
     /// use non_volatile_memory_express::{
     ///     Command, CommandId, NON_VOLATILE_MEMORY_WRITE, PhysicalRegionPagePair,
     /// };
     ///
     /// // Command identifier 9 writes one block to logical block 0 of namespace 1, from one page.
-    /// let pages = PhysicalRegionPagePair { first_entry: 0xa000, second_entry: 0 };
+    /// let [first_entry, second_entry] = [0xa000, 0].map(VirtualDeviceAddress::new);
+    /// let pages = PhysicalRegionPagePair { first_entry, second_entry };
     /// let write = Command::write(CommandId::new(9), 1, 0, 1, pages);
     /// let bytes = write.to_le_bytes();
     /// assert_eq!(bytes[0], NON_VOLATILE_MEMORY_WRITE);
@@ -470,8 +482,8 @@ impl Command {
             opcode,
             command_id,
             namespace_id,
-            pages.first_entry,
-            pages.second_entry,
+            pages.first_entry.get(),
+            pages.second_entry.get(),
         );
         command.0[10] = starting_logical_block as u32;
         command.0[11] = (starting_logical_block >> 32) as u32;
@@ -502,8 +514,8 @@ mod tests {
 
     fn pages(first_entry: u64, next_entry: u64) -> PhysicalRegionPagePair {
         PhysicalRegionPagePair {
-            first_entry,
-            second_entry: next_entry,
+            first_entry: VirtualDeviceAddress::new(first_entry),
+            second_entry: VirtualDeviceAddress::new(next_entry),
         }
     }
 
@@ -577,7 +589,7 @@ mod tests {
             id(3),
             CONTROLLER_OR_NAMESPACE_STRUCTURE_CONTROLLER,
             0,
-            0x8000,
+            VirtualDeviceAddress::new(0x8000),
         );
         assert_eq!(command.0[0], ADMIN_IDENTIFY as u32 | 3 << 16);
         assert_eq!(command.0[6], 0x8000);
@@ -586,8 +598,12 @@ mod tests {
 
     #[test]
     fn queue_creation_packs_size_and_pairing() {
-        let completion_queue_command =
-            Command::create_io_completion_queue(id(1), queue(3), 16, 0x2000);
+        let completion_queue_command = Command::create_io_completion_queue(
+            id(1),
+            queue(3),
+            16,
+            VirtualDeviceAddress::new(0x2000),
+        );
         assert_eq!(
             completion_queue_command.0[0] & 0xff,
             ADMIN_CREATE_IO_COMPLETION_QUEUE as u32
@@ -601,8 +617,13 @@ mod tests {
             completion_queue_command.0[11], 1,
             "physically contiguous, interrupts off"
         );
-        let submission_queue_command =
-            Command::create_io_submission_queue(id(2), queue(3), 16, queue(3), 0x3000);
+        let submission_queue_command = Command::create_io_submission_queue(
+            id(2),
+            queue(3),
+            16,
+            queue(3),
+            VirtualDeviceAddress::new(0x3000),
+        );
         assert_eq!(
             submission_queue_command.0[0] & 0xff,
             ADMIN_CREATE_IO_SUBMISSION_QUEUE as u32
@@ -636,11 +657,24 @@ mod tests {
     #[test]
     fn queue_creation_accepts_the_two_entry_minimum() {
         assert_eq!(
-            Command::create_io_completion_queue(id(1), queue(1), 2, 0x2000).0[10],
+            Command::create_io_completion_queue(
+                id(1),
+                queue(1),
+                2,
+                VirtualDeviceAddress::new(0x2000)
+            )
+            .0[10],
             1 | 1 << 16
         );
         assert_eq!(
-            Command::create_io_submission_queue(id(1), queue(1), 2, queue(1), 0x3000).0[10],
+            Command::create_io_submission_queue(
+                id(1),
+                queue(1),
+                2,
+                queue(1),
+                VirtualDeviceAddress::new(0x3000)
+            )
+            .0[10],
             1 | 1 << 16
         );
     }
@@ -648,13 +682,24 @@ mod tests {
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_one_entry_completion_queue_is_refused() {
-        let _ = Command::create_io_completion_queue(id(1), queue(1), 1, 0x2000);
+        let _ = Command::create_io_completion_queue(
+            id(1),
+            queue(1),
+            1,
+            VirtualDeviceAddress::new(0x2000),
+        );
     }
 
     #[test]
     #[should_panic(expected = "an I/O queue holds at least two entries")]
     fn a_zero_entry_submission_queue_is_refused_rather_than_overflowing() {
-        let _ = Command::create_io_submission_queue(id(1), queue(1), 0, queue(1), 0x3000);
+        let _ = Command::create_io_submission_queue(
+            id(1),
+            queue(1),
+            0,
+            queue(1),
+            VirtualDeviceAddress::new(0x3000),
+        );
     }
 
     #[test]

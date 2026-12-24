@@ -8,6 +8,8 @@
 //! outside its namespace, and the two decoders of words the controller writes (the capabilities
 //! register and the completion status) read exactly the bits the specification gives them.
 
+use memory_address_kinds::VirtualDeviceAddress;
+
 use crate::*;
 
 /// Falsification: replayable `falsifications/verification.completion_pop_stays_in_bounds_and_flips_only_at_the_wrap.patch`
@@ -103,7 +105,7 @@ fn distinct_doorbells_never_collide() {
 /// pointer after the first).
 #[kani::proof]
 fn physical_region_page_pair_is_total_and_page_disciplined() {
-    let base: u64 = kani::any();
+    let base = kani::any::<VirtualDeviceAddress>();
     let length: u64 = kani::any();
     let shift: u32 = kani::any();
     kani::assume((12..=16).contains(&shift));
@@ -111,12 +113,12 @@ fn physical_region_page_pair_is_total_and_page_disciplined() {
     let page_size = PageSize::new(page).unwrap();
     if let Ok(pair) = physical_region_page_pair(base, length, page_size) {
         assert_eq!(pair.first_entry, base);
-        let offset = base & (page - 1);
+        let offset = base.get() & (page - 1);
         if offset + length <= page {
-            assert_eq!(pair.second_entry, 0);
+            assert_eq!(pair.second_entry.get(), 0);
         } else {
-            assert_eq!(pair.second_entry & (page - 1), 0);
-            assert_eq!(pair.second_entry, (base & !(page - 1)) + page);
+            assert_eq!(pair.second_entry.get() & (page - 1), 0);
+            assert_eq!(pair.second_entry.get(), (base.get() & !(page - 1)) + page);
         }
     }
 }
@@ -131,14 +133,14 @@ fn physical_region_page_pair_is_total_and_page_disciplined() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn a_page_list_names_exactly_the_pages_after_the_first() {
-    let base: u64 = kani::any();
+    let base = kani::any::<VirtualDeviceAddress>();
     let length: u64 = kani::any();
-    let list_physical_address: u64 = kani::any();
+    let list_physical_address = kani::any::<VirtualDeviceAddress>();
     let shift: u32 = kani::any();
     kani::assume((12..=14).contains(&shift));
     let page = 1u64 << shift;
     let page_size = PageSize::new(page).unwrap();
-    let before: [u64; 4] = kani::any();
+    let before: [VirtualDeviceAddress; 4] = kani::any();
     let mut list = before;
     let result =
         physical_region_page_list(base, length, page_size, &mut list, list_physical_address);
@@ -147,7 +149,7 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
         return;
     };
     assert_eq!(pair.first_entry, base);
-    let offset = base & (page - 1);
+    let offset = base.get() & (page - 1);
     let span = offset + length;
     if span <= 2 * page {
         assert_eq!(Ok(pair), physical_region_page_pair(base, length, page_size));
@@ -155,16 +157,16 @@ fn a_page_list_names_exactly_the_pages_after_the_first() {
         return;
     }
     assert_eq!(pair.second_entry, list_physical_address);
-    assert_eq!(list_physical_address % 8, 0);
+    assert_eq!(list_physical_address.get() % 8, 0);
     let entries = span.div_ceil(page) - 1;
     assert!(entries <= 4);
     // The entries end inside the page the list starts in.
-    assert!((list_physical_address & (page - 1)) + 8 * entries <= page);
-    let first_page = base & !(page - 1);
+    assert!((list_physical_address.get() & (page - 1)) + 8 * entries <= page);
+    let first_page = base.get() & !(page - 1);
     for (slot, (&entry, &old)) in list.iter().zip(before.iter()).enumerate() {
         if (slot as u64) < entries {
-            assert_eq!(entry & (page - 1), 0);
-            assert_eq!(entry, first_page + (slot as u64 + 1) * page);
+            assert_eq!(entry.get() & (page - 1), 0);
+            assert_eq!(entry.get(), first_page + (slot as u64 + 1) * page);
         } else {
             assert_eq!(entry, old);
         }
@@ -191,8 +193,10 @@ fn a_transfer_command_is_only_built_for_a_block_the_namespace_has() {
         return;
     };
     let block: u64 = kani::any();
-    let data_physical_address: u64 = kani::any();
-    kani::assume(data_physical_address % 4096 == 0 && data_physical_address < u64::MAX - 8192);
+    let data_physical_address = kani::any::<VirtualDeviceAddress>();
+    kani::assume(
+        data_physical_address.get() % 4096 == 0 && data_physical_address.get() < u64::MAX - 8192,
+    );
     let direction = if kani::any() {
         Direction::Read
     } else {
@@ -229,7 +233,8 @@ fn a_transfer_command_names_only_logical_blocks_the_namespace_has() {
     } else {
         Direction::Write
     };
-    if let Ok(command) = namespace.transfer_command(CommandId::new(1), 1, block, 0x1000, direction)
+    let buffer = VirtualDeviceAddress::new(0x1000);
+    if let Ok(command) = namespace.transfer_command(CommandId::new(1), 1, block, buffer, direction)
     {
         let dwords = command.as_dwords();
         let starting_logical_block = u64::from(dwords[10]) | u64::from(dwords[11]) << 32;

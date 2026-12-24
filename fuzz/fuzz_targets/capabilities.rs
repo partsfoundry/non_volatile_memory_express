@@ -10,6 +10,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use memory_address_kinds::VirtualDeviceAddress;
 use non_volatile_memory_express::{
     Capabilities, Doorbell, PageSize, physical_region_page_pair, registers,
 };
@@ -43,16 +44,21 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(completion, submission + spacing);
 
     let page_size = PageSize::new(page).expect("every minimum a register names is a page size");
-    let Ok(pair) = physical_region_page_pair(address, length, page_size) else {
+    let Ok(pair) = physical_region_page_pair(VirtualDeviceAddress::new(address), length, page_size)
+    else {
         return;
     };
     let offset = address & (page - 1);
     assert!(length >= 1 && offset + length <= 2 * page);
-    assert_eq!(pair.first_entry, address);
+    assert_eq!(pair.first_entry.get(), address);
     if offset + length <= page {
-        assert_eq!(pair.second_entry, 0);
+        assert_eq!(pair.second_entry.get(), 0);
     } else {
-        assert_eq!(pair.second_entry & (page - 1), 0, "PRP2 carries no offset");
-        assert_eq!(pair.second_entry, (address & !(page - 1)) + page);
+        assert_eq!(
+            pair.second_entry.get() & (page - 1),
+            0,
+            "PRP2 carries no offset"
+        );
+        assert_eq!(pair.second_entry.get(), (address & !(page - 1)) + page);
     }
 });

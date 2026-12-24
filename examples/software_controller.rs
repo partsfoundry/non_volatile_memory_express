@@ -8,6 +8,7 @@
 
 use std::error::Error;
 
+use memory_address_kinds::VirtualDeviceAddress;
 use non_volatile_memory_express::{
     Command, CommandIdSet, Completion, CompletionQueue, PageSize, SubmissionQueue,
     physical_region_page_pair,
@@ -75,7 +76,8 @@ fn run(batches: usize) -> Result<(Vec<u16>, String), Box<dyn Error>> {
             let command_id = ids
                 .acquire()
                 .ok_or("every command identifier is in flight")?;
-            let pages = physical_region_page_pair(0x10_0000, 4096, page_size)?;
+            let pages =
+                physical_region_page_pair(VirtualDeviceAddress::new(0x10_0000), 4096, page_size)?;
             let read = Command::read(command_id, 1, block as u64 * 8, 8, pages);
             let slot = submission_queue
                 .push()

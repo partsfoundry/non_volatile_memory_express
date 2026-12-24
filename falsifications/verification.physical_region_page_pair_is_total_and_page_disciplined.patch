@@ -8,10 +8,10 @@ is told it may read or write.
 Expected to fail: the harness's `assert_eq!(pair.second_entry, 0)` for `offset + length <= page`.
 
 diff --git a/src/physical_region_page.rs b/src/physical_region_page.rs
-index 1e8475e..d45a885 100644
+index 3b66485..c7892e9 100644
 --- a/src/physical_region_page.rs
 +++ b/src/physical_region_page.rs
-@@ -103,7 +103,7 @@ fn pages_touched(
+@@ -110,7 +110,7 @@ fn pages_touched(
                  base_physical_address,
                  length_bytes,
              })?;
@@ -19,4 +19,4 @@ index 1e8475e..d45a885 100644
 +    Ok(end / page_size.size_bytes() + 1)
  }
  
- /// **Physical Region Page list**: the PRP1 and PRP2 of one transfer of `length_bytes` at physical
+ /// **Physical Region Page list**: the PRP1 and PRP2 of one transfer of `length_bytes` at device

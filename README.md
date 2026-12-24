@@ -38,6 +38,7 @@ or with the newest pre-release tag, and read its documentation with `cargo doc -
 has no page until publish.
 
 ```rust
+use memory_address_kinds::VirtualDeviceAddress;
 use non_volatile_memory_express::{
     Capabilities, Command, CommandId, Completion, CompletionQueue, Doorbell, PageSize,
     SubmissionQueue, admin_queue_attributes, physical_region_page_pair,
@@ -58,7 +59,8 @@ let mut submission_queue = SubmissionQueue::new(64);
 let mut completion_queue = CompletionQueue::new(64);
 
 // Read eight 512-byte blocks from LBA 0 of namespace 1 into a buffer that straddles a page.
-let pages = physical_region_page_pair(0x4000_0800, 4096, page_size)?;
+let buffer = VirtualDeviceAddress::new(0x4000_0800);
+let pages = physical_region_page_pair(buffer, 4096, page_size)?;
 // Command identifier 1, namespace 1, starting logical block 0, eight blocks.
 let command_id = CommandId::new(1);
 let read = Command::read(command_id, 1, 0, 8, pages);

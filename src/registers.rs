@@ -18,11 +18,11 @@ pub const CONTROLLER_STATUS_REGISTER: u64 = 0x1c;
 #[doc(alias = "AQA")]
 pub const ADMIN_QUEUE_ATTRIBUTES_REGISTER: u64 = 0x24;
 /// Admin Submission Queue Base Address (the register the specification calls `ASQ`), 64-bit,
-/// page-aligned physical.
+/// the ring's page-aligned device address.
 #[doc(alias = "ASQ")]
 pub const ADMIN_SUBMISSION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER: u64 = 0x28;
 /// Admin Completion Queue Base Address (the register the specification calls `ACQ`), 64-bit,
-/// page-aligned physical.
+/// the ring's page-aligned device address.
 #[doc(alias = "ACQ")]
 pub const ADMIN_COMPLETION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER: u64 = 0x30;
 /// The first doorbell. Doorbell N is at `FIRST_DOORBELL_REGISTER + N * (4 << CAP.DSTRD)`; see

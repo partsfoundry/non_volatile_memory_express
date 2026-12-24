@@ -35,6 +35,10 @@ include = [
 # memory access memory, so all of this tests on the host in milliseconds and is reachable by the
 # model checker.
 
+[dependencies]
+# The address kinds: every address the controller reads is a `VirtualDeviceAddress`, not a bare `u64`.
+memory_address_kinds = { version = "0.1.0-pre.1", git = "https://github.com/partsfoundry/memory_address_kinds", rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d" }
+
 # `cargo test` runs the example's test as well as building it, so the whole loop runs in every
 # test job.
 [[example]]

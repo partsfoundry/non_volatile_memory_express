@@ -13,6 +13,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
+use memory_address_kinds::VirtualDeviceAddress;
 use non_volatile_memory_express::{
     CommandId, Direction, IdentifyError, Namespace, NamespaceError, PageSize, TransferCommandError,
     parse_identify_namespace,
@@ -100,7 +101,7 @@ fuzz_target!(|data: &[u8]| {
                 CommandId::new(flags as u16),
                 (flags >> 16) as u32,
                 block,
-                address,
+                VirtualDeviceAddress::new(address),
                 direction,
             );
             match command {
@@ -137,7 +138,13 @@ fuzz_target!(|data: &[u8]| {
                 if let Ok(device) = Namespace::from_identify(&namespace, unit, page_size) {
                     assert_eq!(device.blocks_per_transfer(), count);
                     let command_id = CommandId::new(1);
-                    let _ = device.transfer_command(command_id, 1, block, address, direction);
+                    let _ = device.transfer_command(
+                        command_id,
+                        1,
+                        block,
+                        VirtualDeviceAddress::new(address),
+                        direction,
+                    );
                 }
             }
             Err(error) => assert!(!(whole && fits), "refused a unit it can serve: {error}"),
