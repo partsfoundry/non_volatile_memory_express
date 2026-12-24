@@ -37,12 +37,12 @@ pub struct PhysicalRegionPagePair {
 /// # Examples
 ///
 /// ```
+/// use memory_address_kinds::VirtualDeviceAddress;
 /// use non_volatile_memory_express::{
 ///     PageSize, PhysicalRegionPageError, PhysicalRegionPagePair, physical_region_page_pair,
 /// };
 ///
 /// let page_size = PageSize::new(4096)?;
-/// use memory_address_kinds::VirtualDeviceAddress;
 /// // A page-aligned block: one pointer is enough.
 /// let [base, half, unused] = [0x4000_0000, 0x4000_0800, 0].map(VirtualDeviceAddress::new);
 /// let aligned = physical_region_page_pair(base, 4096, page_size)?;
