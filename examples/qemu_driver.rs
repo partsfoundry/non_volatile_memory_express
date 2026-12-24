@@ -16,7 +16,7 @@
 //!
 //! It refuses any controller but QEMU's (Peripheral Component Interconnect (PCI) vendor 1b36, device 0010) and any device a kernel
 //! driver holds, so it cannot write to a real drive. It needs root, a kernel without an I/O memory
-//! management unit in the path (physical and bus addresses are then the same), and `/proc` and
+//! management unit in the path (physical and device addresses are then the same), and `/proc` and
 //! `/sys`. Run as process 1 it mounts those itself, writes to `/dev/console` and powers the
 //! machine off at the end, so a static build of it can be the whole initial file system.
 //! `docs/stranger-test.md` gives the commands that build that file system and run QEMU.
@@ -37,6 +37,7 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use core::ffi::{c_char, c_int, c_ulong, c_void};
+    use memory_address_kinds::VirtualDeviceAddress;
     use non_volatile_memory_express::registers::{
         ADMIN_COMPLETION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER, ADMIN_QUEUE_ATTRIBUTES_REGISTER,
         ADMIN_SUBMISSION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER, CONTROLLER_CAPABILITIES_REGISTER,
@@ -230,10 +231,12 @@ mod linux {
     }
 
     /// One memory page of the controller's size that it reads or writes, physically contiguous
-    /// and locked in place, with its physical address read from `/proc/self/pagemap`.
+    /// and locked in place, with its physical address read from `/proc/self/pagemap`. The guest
+    /// has no input-output memory management unit (IOMMU), so the controller's address for the
+    /// page is its physical address.
     struct DirectMemoryPage {
         virtual_address: *mut u32,
-        physical_address: u64,
+        virtual_device_address: VirtualDeviceAddress,
         length_bytes: u64,
     }
 
@@ -274,9 +277,12 @@ mod linux {
             if physical_address % page_size_bytes != 0 {
                 return Err(format!("page at {physical_address:#x} is not aligned"));
             }
+            // The guest has no IOMMU, so the controller's address for the page is its physical
+            // address.
+            let virtual_device_address = VirtualDeviceAddress::new(physical_address);
             Ok(DirectMemoryPage {
                 virtual_address,
-                physical_address,
+                virtual_device_address,
                 length_bytes: page_size_bytes,
             })
         }
@@ -597,11 +603,11 @@ mod linux {
         );
         registers.write_u64(
             ADMIN_SUBMISSION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER,
-            admin.submission_memory.physical_address,
+            admin.submission_memory.virtual_device_address.get(),
         );
         registers.write_u64(
             ADMIN_COMPLETION_QUEUE_BASE_PHYSICAL_ADDRESS_REGISTER,
-            admin.completion_memory.physical_address,
+            admin.completion_memory.virtual_device_address.get(),
         );
         let configuration = enabled_controller_configuration(shape.memory_page);
         registers.write(CONTROLLER_CONFIGURATION_REGISTER, configuration);
@@ -639,7 +645,7 @@ mod linux {
 
         let mut ids = CommandIdSet::<1>::new();
         let identify = DirectMemoryPage::new(shape.page_size_bytes)?;
-        let identify_physical_address = identify.physical_address;
+        let identify_physical_address = identify.virtual_device_address;
         admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::identify(
                 command_id,
@@ -677,8 +683,8 @@ mod linux {
 
         let input_output_queue_id = IoQueueId::new(1).map_err(|error| error.to_string())?;
         let mut input_output = QueuePair::new(input_output_queue_id.get(), shape)?;
-        let completion_physical_address = input_output.completion_memory.physical_address;
-        let submission_physical_address = input_output.submission_memory.physical_address;
+        let completion_physical_address = input_output.completion_memory.virtual_device_address;
+        let submission_physical_address = input_output.submission_memory.virtual_device_address;
         admin.execute(&registers, capabilities, &mut ids, |command_id| {
             Ok(Command::create_io_completion_queue(
                 command_id,
@@ -731,7 +737,7 @@ mod linux {
     ) -> Outcome<()> {
         let mut ids = CommandIdSet::<1>::new();
         let data = DirectMemoryPage::new(shape.page_size_bytes)?;
-        let data_physical_address = data.physical_address;
+        let data_physical_address = data.virtual_device_address;
         let transfer = |block, direction| {
             move |command_id| {
                 namespace

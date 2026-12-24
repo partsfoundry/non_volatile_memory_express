@@ -1,5 +1,7 @@
 //! **The bounds check and transfer builder** for one namespace.
 
+use memory_address_kinds::VirtualDeviceAddress;
+
 use crate::command::Command;
 use crate::identify::{IdentifyNamespace, NamespaceError};
 use crate::physical_region_page::{PhysicalRegionPageError, physical_region_page_pair};
@@ -26,6 +28,7 @@ pub enum Direction {
 /// # Examples
 ///
 /// ```
+/// use memory_address_kinds::VirtualDeviceAddress;
 /// use non_volatile_memory_express::{
 ///     CommandId, Direction, NON_VOLATILE_MEMORY_READ, Namespace, PageSize, TransferCommandError,
 /// };
@@ -38,10 +41,11 @@ pub enum Direction {
 /// assert!(!namespace.holds_whole_block(2048));
 ///
 /// let command_id = CommandId::new(7);
-/// let command = namespace.transfer_command(command_id, 1, 2047, 0x4001_5000, Direction::Read)?;
+/// let buffer = VirtualDeviceAddress::new(0x4001_5000);
+/// let command = namespace.transfer_command(command_id, 1, 2047, buffer, Direction::Read)?;
 /// assert_eq!(command.as_dwords()[0] & 0xff, u32::from(NON_VOLATILE_MEMORY_READ));
 /// assert!(matches!(
-///     namespace.transfer_command(command_id, 1, 2048, 0x4001_5000, Direction::Read),
+///     namespace.transfer_command(command_id, 1, 2048, buffer, Direction::Read),
 ///     Err(TransferCommandError::BlockOutsideNamespace { block: 2048, .. })
 /// ));
 /// # Ok::<(), Box<dyn core::error::Error>>(())
@@ -159,7 +163,7 @@ impl Namespace {
     }
 
     /// **The NVM command for one whole-block transfer**, built from `block`, the transfer unit's
-    /// number, and the buffer at bus address `data_physical_address`.
+    /// number, and the buffer at device address `data_physical_address`.
     ///
     /// `command_id` and `namespace_id` go to the command as they are, and `direction` picks
     /// [`Command::read`] or [`Command::write`]. The buffer is described by a pointer pair in pages
@@ -172,13 +176,13 @@ impl Namespace {
     /// - [`TransferCommandError::PhysicalRegionPage`] when the buffer cannot be described by a
     ///   pointer pair: one that touches more than two pages, which a page-aligned buffer with
     ///   [`Namespace::unit_size_bytes`] at most twice the page size never does, or one that runs past
-    ///   the 64-bit bus address space.
+    ///   the 64-bit address space.
     pub fn transfer_command(
         &self,
         command_id: CommandId,
         namespace_id: u32,
         block: u64,
-        data_physical_address: u64,
+        data_physical_address: VirtualDeviceAddress,
         direction: Direction,
     ) -> Result<Command, TransferCommandError> {
         if !self.holds_whole_block(block) {
@@ -286,7 +290,13 @@ mod tests {
 
         // And the command the last block produces addresses the LBA the geometry says it should.
         let command = namespace
-            .transfer_command(CommandId::new(7), 1, LAST, 0x4001_5000, Direction::Read)
+            .transfer_command(
+                CommandId::new(7),
+                1,
+                LAST,
+                VirtualDeviceAddress::new(0x4001_5000),
+                Direction::Read,
+            )
             .expect("the last block is servable");
         assert_eq!(
             command.as_dwords()[0] & 0xff,
@@ -301,7 +311,7 @@ mod tests {
                 CommandId::new(7),
                 1,
                 LAST + 1,
-                0x4001_5000,
+                VirtualDeviceAddress::new(0x4001_5000),
                 Direction::Read
             ),
             Err(TransferCommandError::BlockOutsideNamespace {
@@ -312,20 +322,37 @@ mod tests {
         );
         // An unaligned buffer of one page straddles two pages, which a pair still describes.
         assert_eq!(
-            namespace.transfer_command(CommandId::new(7), 1, 0, 0x4001_5800, Direction::Read),
+            namespace.transfer_command(
+                CommandId::new(7),
+                1,
+                0,
+                VirtualDeviceAddress::new(0x4001_5800),
+                Direction::Read
+            ),
             Ok(Command::read(
                 CommandId::new(7),
                 1,
                 0,
                 8,
-                physical_region_page_pair(0x4001_5800, 4096, FOUR_KIBIBYTES).unwrap()
+                physical_region_page_pair(
+                    VirtualDeviceAddress::new(0x4001_5800),
+                    4096,
+                    FOUR_KIBIBYTES
+                )
+                .unwrap()
             ))
         );
         // An unaligned buffer of two pages straddles three, which needs a list this builder does
         // not make.
         let wide = Namespace::new(SIZE_BYTES, 8192, 16, FOUR_KIBIBYTES).unwrap();
         assert_eq!(
-            wide.transfer_command(CommandId::new(7), 1, 0, 0x4001_5800, Direction::Read),
+            wide.transfer_command(
+                CommandId::new(7),
+                1,
+                0,
+                VirtualDeviceAddress::new(0x4001_5800),
+                Direction::Read
+            ),
             Err(TransferCommandError::PhysicalRegionPage(
                 PhysicalRegionPageError::NeedsList { pages: 3 }
             ))
@@ -338,10 +365,22 @@ mod tests {
     fn the_direction_picks_the_opcode_and_nothing_else() {
         let namespace = Namespace::new(8 << 20, 4096, 8, FOUR_KIBIBYTES).unwrap();
         let read = namespace
-            .transfer_command(CommandId::new(7), 1, 3, 0x4001_5000, Direction::Read)
+            .transfer_command(
+                CommandId::new(7),
+                1,
+                3,
+                VirtualDeviceAddress::new(0x4001_5000),
+                Direction::Read,
+            )
             .unwrap();
         let write = namespace
-            .transfer_command(CommandId::new(7), 1, 3, 0x4001_5000, Direction::Write)
+            .transfer_command(
+                CommandId::new(7),
+                1,
+                3,
+                VirtualDeviceAddress::new(0x4001_5000),
+                Direction::Write,
+            )
             .unwrap();
         assert_eq!(read.as_dwords()[0] & 0xff, NON_VOLATILE_MEMORY_READ as u32);
         assert_eq!(

@@ -13,6 +13,10 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 
+[dependencies.memory_address_kinds]
+git = "https://github.com/partsfoundry/memory_address_kinds"
+rev = "708ac40ed8bbff77d27d8727938f4d90e5e0404d"
+
 [dependencies.non_volatile_memory_express]
 path = ".."
 

@@ -3,6 +3,10 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.9
+
+- Breaking: every address the controller reads is a `VirtualDeviceAddress` of `memory_address_kinds`, in place of `u64`. That covers the two entries of `PhysicalRegionPagePair`, the entries `physical_region_page_list` writes and the address fields of `PhysicalRegionPageError`. It also covers the address parameters of both pointer builders, `Command::identify`, the two queue builders and `Namespace::transfer_command`. A processor or physical address passed in its place no longer compiles. The encoded commands and the `Display` text of the errors do not change. The `Debug` text of an address names its type and prints hexadecimal.
+
 ## 0.1.0-pre.8
 
 - Breaking: every accessor, field, variant field and parameter that counts bytes puts a quantity word before `_bytes`. `PageSize::bytes` is `size_bytes`, and the `bytes` field of `PageSizeError::NotPowerOfTwo` and `OutOfRange` is `size_bytes`. `unit_bytes` is `unit_size_bytes`, `logical_block_bytes` is `logical_block_size_bytes` and `metadata_bytes` is `metadata_size_bytes`, in the error variants too. `IdentifyController::maximum_data_transfer_bytes` is `maximum_data_transfer_size_bytes`. The `qemu_driver.page_bytes` example option is `qemu_driver.page_size_bytes`. The reader sees which kind of count a name holds without opening its type.
