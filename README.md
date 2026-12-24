@@ -21,10 +21,11 @@ checks every value the controller hands back.
 
 A PRP entry is the address of one page of a transfer's data, as the controller sees it.
 `VirtualDeviceAddress`, from the `memory_address_kinds` crate, is its type. Behind an input-output
-memory management unit (IOMMU) it is the address that unit translates; without one it is the
-physical address. A command carries two of them, PRP1 and PRP2. A longer transfer points PRP2 at a
-list of more entries, which `physical_region_page_list` builds. A block is the unit of storage a
-controller exposes. A transfer unit is the number of bytes one transfer command carries.
+memory management unit (IOMMU) it is the address that unit translates. Without one it is the
+physical address, plus any offset the host bridge applies (`dma-ranges` in a device tree). A command
+carries two of them, PRP1 and PRP2. A longer transfer points PRP2 at a list of more entries, which
+`physical_region_page_list` builds. A block is the unit of storage a controller exposes. A transfer
+unit is the number of bytes one transfer command carries.
 
 ## EXAMPLES
 

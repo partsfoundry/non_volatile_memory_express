@@ -8,8 +8,8 @@ use crate::PageSize;
 /// **The two Physical Region Page pointers of one transfer**: PRP1 and PRP2, as a command carries
 /// them. `second_entry` is zero when one page holds the whole transfer.
 ///
-/// Each entry is an address as the controller sees it: the one an input-output memory management
-/// unit (IOMMU) translates, and the physical address where there is none.
+/// Each entry is an address as the controller sees it. An input-output memory management unit
+/// (IOMMU), or an offset in the host bridge, can make it differ from the physical address.
 #[doc(alias = "PRP")]
 #[doc(alias = "physical region page")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
