@@ -19,10 +19,12 @@ You supply the volatile memory-mapped input/output (MMIO) accessors, the direct 
 memory and the timing (reset, enable, timeouts). The crate computes every value you write and
 checks every value the controller hands back.
 
-A PRP entry is a physical address of one page of a transfer's data. A command carries two of them,
-PRP1 and PRP2. A longer transfer points PRP2 at a list of more entries, which
-`physical_region_page_list` builds. A block is the unit of storage a controller exposes. A transfer
-unit is the number of bytes one transfer command carries.
+A PRP entry is the address of one page of a transfer's data, as the controller sees it.
+`VirtualDeviceAddress`, from the `memory_address_kinds` crate, is its type. Behind an input-output
+memory management unit (IOMMU) it is the address that unit translates; without one it is the
+physical address. A command carries two of them, PRP1 and PRP2. A longer transfer points PRP2 at a
+list of more entries, which `physical_region_page_list` builds. A block is the unit of storage a
+controller exposes. A transfer unit is the number of bytes one transfer command carries.
 
 ## EXAMPLES
 
@@ -32,10 +34,18 @@ Install a C compiler and linker too (on Ubuntu, the `build-essential` package). 
 `cargo build` and `cargo test` from the crate's directory. The test run also compiles the example
 below as a documentation test.
 
-The crate is not yet published (`publish = false` in `Cargo.toml`). Depend on it by Git with
-`cargo add --git https://github.com/partsfoundry/non_volatile_memory_express non_volatile_memory_express`,
-or with the newest pre-release tag, and read its documentation with `cargo doc --open`; `docs.rs`
-has no page until publish.
+The crate is not yet published (`publish = false` in `Cargo.toml`). Depend on it, and on the
+address type it takes, by Git:
+
+```sh
+cargo add --git https://github.com/partsfoundry/non_volatile_memory_express non_volatile_memory_express
+cargo add --git https://github.com/partsfoundry/memory_address_kinds --rev 708ac40ed8bbff77d27d8727938f4d90e5e0404d memory_address_kinds
+```
+
+The second command names the exact revision in this crate's `Cargo.toml`, because the crate does
+not re-export the type and another revision is another type to the compiler. The first command also
+accepts the newest pre-release tag. Read the documentation with `cargo doc --open`; `docs.rs` has
+no page until publish.
 
 ```rust
 use memory_address_kinds::VirtualDeviceAddress;
@@ -168,7 +178,7 @@ performs:
 1. Clear the enable bit (write 0 to Controller Configuration), then wait for Controller Status to
    clear `CONTROLLER_STATUS_READY`, for at most `Capabilities::timeout_in_500_millisecond_units`
    times 500 milliseconds.
-2. Write `admin_queue_attributes` to the Admin Queue Attributes register, then the physical
+2. Write `admin_queue_attributes` to the Admin Queue Attributes register, then the device
    addresses of the admin submission and completion rings to their two base address registers.
 3. Write `enabled_controller_configuration` for a page size between
    `Capabilities::minimum_page_size_bytes` and `Capabilities::maximum_page_size_bytes`, then wait
@@ -243,10 +253,11 @@ the same outside the kernel. Rust driver crates such as `nvme-driver` 0.8.2 own 
 access and issue the commands themselves, and Redox `nvmed` (read at commit `63f882cb4d6d` of the
 Redox base repository) is a driver service of its own. This crate is none
 of those. It builds one command at a time and walks one ring pair, as pure logic with no I/O, no
-allocator, no `unsafe` and no dependency, so it compiles for any target and the model checker
-reaches all of it. It checks what the controller hands back instead of trusting it: a submission
-queue head the controller cannot have reached is an error, not a recorded value. So is a
-completion for a command identifier `CommandIdSet` does not hold, which stands in for the tag set.
+allocator and no `unsafe`. Its one dependency is the address type. So it compiles for any target
+and the model checker reaches all of it. It checks what the controller hands back instead of
+trusting it: a submission queue head the controller cannot have reached is an error, not a recorded
+value. So is a completion for a command identifier `CommandIdSet` does not hold, which stands in
+for the tag set.
 
 What that costs you: you write the volatile register accessors, the direct memory access
 allocation, the admin bring-up sequence and every wait, and you acquire and release each command

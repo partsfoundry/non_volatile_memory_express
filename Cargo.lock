@@ -9,7 +9,7 @@ source = "git+https://github.com/partsfoundry/memory_address_kinds?rev=708ac40ed
 
 [[package]]
 name = "non_volatile_memory_express"
-version = "0.1.0-pre.8"
+version = "0.1.0-pre.9"
 dependencies = [
  "memory_address_kinds",
 ]

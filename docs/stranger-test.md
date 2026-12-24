@@ -39,7 +39,7 @@ finding is #80, and the small findings are on #84.
 `examples/qemu_driver.rs` is the README loop against QEMU's emulated `NVMe` controller. A static
 build of it is the whole initial file system of a Linux guest, so no kernel driver ever binds the
 controller, and the guest has no I/O memory management unit, so the physical address of a page is
-its bus address. The disk is a scratch image file, the run touches no real drive, and the example
+its device address. The disk is a scratch image file, the run touches no real drive, and the example
 refuses any controller that is not QEMU's. On Ubuntu 24.04, install the host packages with
 `sudo apt-get install qemu-system-x86 qemu-utils cpio build-essential`. This repository's
 `.gitignore` lists `/run/` and `vmlinuz`, so the run artifacts do not show in `git status`.
