@@ -3,6 +3,12 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.10
+
+- Breaking: `memory_address_kinds` is pinned by its release tag `v0.1.0-pre.1` in place of a commit.
+  A caller that pins it by `rev` must name the same `tag`, because Cargo reads the two as different
+  sources and the address types do not match.
+
 ## 0.1.0-pre.9
 
 - Breaking: every address the controller reads is a `VirtualDeviceAddress` of `memory_address_kinds`, in place of `u64`. That covers the two entries of `PhysicalRegionPagePair`, the entries `physical_region_page_list` writes and the address fields of `PhysicalRegionPageError`. It also covers the address parameters of both pointer builders, `Command::identify`, the two queue builders and `Namespace::transfer_command`. A processor or physical address passed in its place no longer compiles. The encoded commands and the `Display` text of the errors do not change. The `Debug` text of an address names its type and prints hexadecimal.
