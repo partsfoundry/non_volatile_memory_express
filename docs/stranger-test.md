@@ -29,10 +29,10 @@ Last run: 2026-12-23
 Result of that run: the stranger built the crate, passed 77 unit tests, 1 example test, 32
 documentation tests and 1 compile-fail test, verified all 19 Kani harnesses, applied and reverted
 all 19 falsification patches, fuzzed all three targets, checked the minimum Rust version and the
-bare-metal build, and passed the QEMU run, after installing a C toolchain the README does not name.
-The report is [docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md). This pull
-request fixes the README and QEMU instruction gaps it found, tracked by #85 to #95; the comparison
-finding is #80, and the small findings are on #84.
+bare-metal build, and passed the QEMU run, after installing a C toolchain the README did not name
+then. The report is [docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md).
+#82 and #102 fix the README and QEMU instruction gaps it found, tracked by #85 to #95; the
+comparison finding is #80, and the small findings are on #84.
 
 ## The QEMU run
 
