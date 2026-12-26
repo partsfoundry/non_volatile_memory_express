@@ -40,13 +40,14 @@ address type it takes, by Git:
 
 ```sh
 cargo add --git https://github.com/partsfoundry/non_volatile_memory_express non_volatile_memory_express
-cargo add --git https://github.com/partsfoundry/memory_address_kinds --rev 708ac40ed8bbff77d27d8727938f4d90e5e0404d memory_address_kinds
+cargo add --git https://github.com/partsfoundry/memory_address_kinds --tag v0.1.0-pre.1 memory_address_kinds
 ```
 
-The second command names the exact revision in this crate's `Cargo.toml`, because the crate does
-not re-export the type and another revision is another type to the compiler. The first command also
-accepts `--tag <tag>` to select a pre-release tag. Read the documentation with `cargo doc --open`;
-`docs.rs` has no page until publish.
+The second command names the exact release tag in this crate's `Cargo.toml`, because the crate
+does not re-export the type and another tag, or a `rev` of the same commit, is another type to
+the compiler. The first command also accepts `--tag <tag>` to select a pre-release tag. With one,
+give the second command the `tag` or `rev` that the `Cargo.toml` of that release names. Read the
+documentation with `cargo doc --open`; `docs.rs` has no page until publish.
 
 ```rust
 use memory_address_kinds::VirtualDeviceAddress;

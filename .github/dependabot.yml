@@ -7,7 +7,9 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    directories:
+      - /
+      - /fuzz
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -22,6 +24,9 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      release-tag-pins:
+        patterns:
+          - "memory_address_kinds"
   - package-ecosystem: github-actions
     directory: /
     schedule:
