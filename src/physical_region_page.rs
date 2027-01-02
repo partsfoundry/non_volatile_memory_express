@@ -79,14 +79,14 @@ pub fn physical_region_page_pair(
         // boundary.
         2 => Ok(PhysicalRegionPagePair {
             first_entry: base_physical_address,
-            second_entry: VirtualDeviceAddress::new(
-                (base_physical_address.get() & !(page_size_bytes - 1))
-                    .checked_add(page_size_bytes)
-                    .ok_or(PhysicalRegionPageError::BeyondAddressSpace {
-                        base_physical_address,
-                        length_bytes,
-                    })?,
-            ),
+            second_entry: base_physical_address
+                .checked_previous_multiple_of(page_size_bytes)
+                .expect("a page size is nonzero")
+                .checked_add(page_size_bytes)
+                .ok_or(PhysicalRegionPageError::BeyondAddressSpace {
+                    base_physical_address,
+                    length_bytes,
+                })?,
         }),
         _ => Err(PhysicalRegionPageError::NeedsList { pages }),
     }
@@ -102,7 +102,13 @@ fn pages_touched(
     if length_bytes == 0 {
         return Err(PhysicalRegionPageError::EmptyTransfer);
     }
-    let offset = base_physical_address.get() & (page_size.size_bytes() - 1);
+    let page_size_bytes = page_size.size_bytes();
+    let first_page = base_physical_address
+        .checked_previous_multiple_of(page_size_bytes)
+        .expect("a page size is nonzero");
+    debug_assert!(first_page <= base_physical_address);
+    // The alignment is at or below the base, so the difference is the byte offset.
+    let offset = base_physical_address.get() - first_page.get();
     let end =
         offset
             .checked_add(length_bytes)
@@ -175,7 +181,11 @@ pub fn physical_region_page_list(
             list_physical_address,
         });
     }
-    let room = (page_size_bytes - (list_physical_address.get() & (page_size_bytes - 1))) / 8;
+    let list_page = list_physical_address
+        .checked_previous_multiple_of(page_size_bytes)
+        .expect("a page size is nonzero");
+    debug_assert!(list_page <= list_physical_address);
+    let room = (page_size_bytes - (list_physical_address.get() - list_page.get())) / 8;
     if entries > room {
         return Err(PhysicalRegionPageError::ListCrossesPage { entries, room });
     }
@@ -185,7 +195,9 @@ pub fn physical_region_page_list(
             list_entries: list.len(),
         });
     }
-    let first_page = base_physical_address.get() & !(page_size_bytes - 1);
+    let first_page = base_physical_address
+        .checked_previous_multiple_of(page_size_bytes)
+        .expect("a page size is nonzero");
     entries
         .checked_mul(page_size_bytes)
         .and_then(|span| first_page.checked_add(span))
@@ -195,8 +207,10 @@ pub fn physical_region_page_list(
         })?;
     let mut page = first_page;
     for entry in &mut list[..entries as usize] {
-        page += page_size_bytes;
-        *entry = VirtualDeviceAddress::new(page);
+        page = page
+            .checked_add(page_size_bytes)
+            .expect("the checked span keeps every entry inside the address space");
+        *entry = page;
     }
     Ok(PhysicalRegionPagePair {
         first_entry: base_physical_address,
