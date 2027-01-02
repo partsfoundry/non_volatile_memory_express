@@ -96,12 +96,15 @@ impl Command {
         opcode: u8,
         command_id: CommandId,
         namespace_id: u32,
-        first_entry: u64,
-        next_entry: u64,
+        first_entry: VirtualDeviceAddress,
+        next_entry: VirtualDeviceAddress,
     ) -> Self {
         let mut dwords = [0u32; 16];
         dwords[0] = opcode as u32 | (command_id.get() as u32) << 16;
         dwords[1] = namespace_id;
+        // The PRP entries are packed as bare device words.
+        let first_entry = first_entry.get();
+        let next_entry = next_entry.get();
         dwords[6] = first_entry as u32;
         dwords[7] = (first_entry >> 32) as u32;
         dwords[8] = next_entry as u32;
@@ -142,8 +145,8 @@ impl Command {
             ADMIN_IDENTIFY,
             command_id,
             namespace_id,
-            data_physical_address.get(),
-            0,
+            data_physical_address,
+            VirtualDeviceAddress::new(0),
         );
         command.0[10] = controller_or_namespace_structure;
         command
@@ -189,8 +192,8 @@ impl Command {
             ADMIN_CREATE_IO_COMPLETION_QUEUE,
             command_id,
             0,
-            queue_physical_address.get(),
-            0,
+            queue_physical_address,
+            VirtualDeviceAddress::new(0),
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
         command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
@@ -241,8 +244,8 @@ impl Command {
             ADMIN_CREATE_IO_SUBMISSION_QUEUE,
             command_id,
             0,
-            queue_physical_address.get(),
-            0,
+            queue_physical_address,
+            VirtualDeviceAddress::new(0),
         );
         assert!(entries >= 2, "an I/O queue holds at least two entries");
         command.0[10] = u32::from(queue_id.get()) | ((entries as u32 - 1) << 16);
@@ -270,7 +273,13 @@ impl Command {
     /// ```
     #[must_use]
     pub fn delete_io_submission_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
-        let mut command = Self::new(ADMIN_DELETE_IO_SUBMISSION_QUEUE, command_id, 0, 0, 0);
+        let mut command = Self::new(
+            ADMIN_DELETE_IO_SUBMISSION_QUEUE,
+            command_id,
+            0,
+            VirtualDeviceAddress::new(0),
+            VirtualDeviceAddress::new(0),
+        );
         command.0[10] = u32::from(queue_id.get());
         command
     }
@@ -294,7 +303,13 @@ impl Command {
     /// ```
     #[must_use]
     pub fn delete_io_completion_queue(command_id: CommandId, queue_id: IoQueueId) -> Self {
-        let mut command = Self::new(ADMIN_DELETE_IO_COMPLETION_QUEUE, command_id, 0, 0, 0);
+        let mut command = Self::new(
+            ADMIN_DELETE_IO_COMPLETION_QUEUE,
+            command_id,
+            0,
+            VirtualDeviceAddress::new(0),
+            VirtualDeviceAddress::new(0),
+        );
         command.0[10] = u32::from(queue_id.get());
         command
     }
@@ -348,7 +363,13 @@ impl Command {
     /// ```
     #[must_use]
     pub fn flush(command_id: CommandId, namespace_id: u32) -> Self {
-        Self::new(NON_VOLATILE_MEMORY_FLUSH, command_id, namespace_id, 0, 0)
+        Self::new(
+            NON_VOLATILE_MEMORY_FLUSH,
+            command_id,
+            namespace_id,
+            VirtualDeviceAddress::new(0),
+            VirtualDeviceAddress::new(0),
+        )
     }
 
     /// WRITE (I/O): the same addressing as [`Command::read`], the other direction.
@@ -433,7 +454,13 @@ impl Command {
             submission_queues != 0 && completion_queues != 0,
             "a host asks for at least one queue of each kind"
         );
-        let mut command = Self::new(ADMIN_SET_FEATURES, command_id, 0, 0, 0);
+        let mut command = Self::new(
+            ADMIN_SET_FEATURES,
+            command_id,
+            0,
+            VirtualDeviceAddress::new(0),
+            VirtualDeviceAddress::new(0),
+        );
         command.0[10] = u32::from(FEATURE_ID_NUMBER_OF_QUEUES);
         command.0[11] = u32::from(submission_queues - 1) | u32::from(completion_queues - 1) << 16;
         command
@@ -482,8 +509,8 @@ impl Command {
             opcode,
             command_id,
             namespace_id,
-            pages.first_entry.get(),
-            pages.second_entry.get(),
+            pages.first_entry,
+            pages.second_entry,
         );
         command.0[10] = starting_logical_block as u32;
         command.0[11] = (starting_logical_block >> 32) as u32;
